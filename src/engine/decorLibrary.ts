@@ -217,6 +217,142 @@ function makeSoftCircleSprite(fill: string): THREE.Sprite {
   return new THREE.Sprite(mat);
 }
 
+function makeLivingRugTexture(maxAniso: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 320;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ece4d7';
+  ctx.fillRect(0, 0, 512, 320);
+
+  ctx.strokeStyle = '#8fa396';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(20, 20, 472, 280);
+
+  ctx.strokeStyle = '#cfa085';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(38, 38, 436, 244);
+
+  ctx.strokeStyle = 'rgba(130, 118, 102, 0.14)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < 512; x += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 320);
+    ctx.stroke();
+  }
+  for (let y = 0; y < 320; y += 8) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(143, 163, 150, 0.45)';
+  ctx.lineWidth = 3;
+  for (let dx = 106; dx <= 406; dx += 75) {
+    ctx.beginPath();
+    ctx.moveTo(dx, 132);
+    ctx.lineTo(dx + 24, 160);
+    ctx.lineTo(dx, 188);
+    ctx.lineTo(dx - 24, 160);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function drawTvScreen(
+  ctx: CanvasRenderingContext2D,
+  tvOn: boolean,
+  elapsed: number,
+) {
+  if (!tvOn) {
+    const offGrd = ctx.createLinearGradient(0, 0, 512, 288);
+    offGrd.addColorStop(0, '#121620');
+    offGrd.addColorStop(1, '#1d2230');
+    ctx.fillStyle = offGrd;
+    ctx.fillRect(0, 0, 512, 288);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(220, 0);
+    ctx.lineTo(90, 288);
+    ctx.lineTo(0, 288);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+
+  const sky = ctx.createLinearGradient(0, 0, 0, 200);
+  sky.addColorStop(0, '#4a8fd9');
+  sky.addColorStop(0.6, '#8bd1f2');
+  sky.addColorStop(1, '#ffe4b5');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 512, 200);
+
+  // Moving clouds
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  const cx1 = ((elapsed * 18) % 620) - 80;
+  ctx.beginPath();
+  ctx.ellipse(cx1, 64, 48, 18, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx1 + 26, 56, 30, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const cx2 = ((elapsed * 11 + 260) % 620) - 80;
+  ctx.beginPath();
+  ctx.ellipse(cx2, 92, 40, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sun
+  ctx.fillStyle = '#fff5b8';
+  ctx.beginPath();
+  ctx.arc(392, 72, 24, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Distant coastal hills
+  ctx.fillStyle = '#538a7c';
+  ctx.beginPath();
+  ctx.moveTo(0, 200);
+  ctx.lineTo(95, 142);
+  ctx.lineTo(220, 182);
+  ctx.lineTo(355, 134);
+  ctx.lineTo(512, 178);
+  ctx.lineTo(512, 200);
+  ctx.closePath();
+  ctx.fill();
+
+  // Ocean waves
+  const sea = ctx.createLinearGradient(0, 195, 0, 288);
+  sea.addColorStop(0, '#2a85b8');
+  sea.addColorStop(1, '#1d5f8c');
+  ctx.fillStyle = sea;
+  ctx.fillRect(0, 195, 512, 93);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 4; i++) {
+    const wy = 212 + i * 20;
+    const shift = Math.sin(elapsed * 2.2 + i) * 16;
+    ctx.beginPath();
+    ctx.moveTo(30 + shift, wy);
+    ctx.quadraticCurveTo(140 + shift, wy - 6, 250 + shift, wy);
+    ctx.quadraticCurveTo(360 + shift, wy + 6, 470 + shift, wy);
+    ctx.stroke();
+  }
+
+  // Channel badge
+  ctx.fillStyle = 'rgba(18, 22, 34, 0.65)';
+  ctx.fillRect(16, 16, 118, 26);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px Plus Jakarta Sans, sans-serif';
+  ctx.fillText('CH 01 · COASTAL', 24, 33);
+}
+
 export interface DecorLibraryContext {
   maxAniso: number;
   artNatureTex: THREE.Texture;
@@ -358,6 +494,17 @@ export function createDecorLibraryContext(maxAniso: number): DecorLibraryContext
   };
 }
 
+export interface DecorEffectFlags {
+  isCooking: boolean;
+  isWashing: boolean;
+  lightOn: boolean;
+  tvOn?: boolean;
+  washingActive?: boolean;
+  isWashingHands?: boolean;
+  isTakingBath?: boolean;
+  isTakingShower?: boolean;
+}
+
 export interface DecorItemInstance {
   uid: string;
   id: DecorItemId;
@@ -372,7 +519,7 @@ export interface DecorItemInstance {
   updateEffects?: (
     dt: number,
     elapsed: number,
-    flags: { isCooking: boolean; isWashing: boolean; lightOn: boolean },
+    flags: DecorEffectFlags,
   ) => void;
   dispose: () => void;
 }
@@ -1422,6 +1569,753 @@ export function spawnDecorItem(
       group.add(pBottom, pBody, pWater, pLid, pKnob, pHandle, pSpout);
       break;
     }
+
+    case 'sofa': {
+      const sofaW = 2.04;
+      const sofaD = 0.84;
+      const legGeo = track(new THREE.CylinderGeometry(0.032, 0.022, 0.16, 10));
+      for (const lx of [-sofaW / 2 + 0.12, sofaW / 2 - 0.12]) {
+        for (const lz of [-sofaD / 2 + 0.10, sofaD / 2 - 0.10]) {
+          const leg = new THREE.Mesh(legGeo, ctx.matDarkOak);
+          leg.position.set(lx, 0.08, lz);
+          leg.castShadow = true;
+          group.add(leg);
+        }
+      }
+      const baseDeck = new THREE.Mesh(track(new THREE.BoxGeometry(sofaW, 0.12, sofaD)), ctx.matOak);
+      baseDeck.position.y = 0.20;
+      baseDeck.castShadow = true;
+      baseDeck.receiveShadow = true;
+      group.add(baseDeck);
+
+      const matSofa = track(new THREE.MeshStandardMaterial({ color: '#83988f', roughness: 0.90, metalness: 0.0 }));
+      const matSofaTrim = track(new THREE.MeshStandardMaterial({ color: '#72867d', roughness: 0.92, metalness: 0.0 }));
+
+      // Seat cushions (3 plush segments)
+      for (let i = -1; i <= 1; i++) {
+        const seatPad = new THREE.Mesh(track(new THREE.BoxGeometry(0.56, 0.17, 0.68)), matSofa);
+        seatPad.position.set(i * 0.58, 0.345, 0.04);
+        seatPad.castShadow = true;
+        seatPad.receiveShadow = true;
+        group.add(seatPad);
+      }
+
+      // Backrest frame + 3 back cushions
+      const backFrame = new THREE.Mesh(track(new THREE.BoxGeometry(sofaW - 0.06, 0.58, 0.14)), matSofaTrim);
+      backFrame.position.set(0, 0.54, -sofaD / 2 + 0.08);
+      backFrame.castShadow = true;
+      group.add(backFrame);
+
+      for (let i = -1; i <= 1; i++) {
+        const backCushion = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 0.38, 0.13)), matSofa);
+        backCushion.position.set(i * 0.58, 0.59, -0.23);
+        backCushion.rotation.x = -0.10;
+        backCushion.castShadow = true;
+        group.add(backCushion);
+      }
+
+      // Left & Right Armrests + Small Throw Pillows on BOTH sides!
+      const pillowGeo = track(new THREE.BoxGeometry(0.14, 0.30, 0.30));
+      const pillowMatSide = track(new THREE.MeshStandardMaterial({ color: '#e6b87d', roughness: 0.88 }));
+      for (const side of [-1, 1]) {
+        const arm = new THREE.Mesh(track(new THREE.BoxGeometry(0.15, 0.42, sofaD - 0.04)), matSofaTrim);
+        arm.position.set(side * (sofaW / 2 - 0.08), 0.46, 0.01);
+        arm.castShadow = true;
+        arm.receiveShadow = true;
+        group.add(arm);
+
+        const throwPillow = new THREE.Mesh(pillowGeo, side === -1 ? ctx.matPillowAccent : pillowMatSide);
+        throwPillow.position.set(side * 0.76, 0.55, -0.04);
+        throwPillow.rotation.set(-0.12, side * 0.25, -side * 0.34);
+        throwPillow.castShadow = true;
+        group.add(throwPillow);
+      }
+      break;
+    }
+
+    case 'coffee_table': {
+      const ctW = 1.18;
+      const ctD = 0.64;
+      const ctH = ROOM_BOUNDS.coffeeTableTopY;
+      const ctTop = new THREE.Mesh(track(new THREE.BoxGeometry(ctW, 0.045, ctD)), ctx.matOak);
+      ctTop.position.y = ctH - 0.0225;
+      ctTop.castShadow = true;
+      ctTop.receiveShadow = true;
+      const lowerShelf = new THREE.Mesh(track(new THREE.BoxGeometry(ctW - 0.16, 0.028, ctD - 0.14)), ctx.matDarkOak);
+      lowerShelf.position.y = 0.15;
+      lowerShelf.castShadow = true;
+      lowerShelf.receiveShadow = true;
+      group.add(ctTop, lowerShelf);
+
+      const ctLegGeo = track(new THREE.CylinderGeometry(0.028, 0.020, ctH - 0.04, 10));
+      for (const lx of [-ctW / 2 + 0.09, ctW / 2 - 0.09]) {
+        for (const lz of [-ctD / 2 + 0.08, ctD / 2 - 0.08]) {
+          const leg = new THREE.Mesh(ctLegGeo, ctx.matDarkOak);
+          leg.position.set(lx, (ctH - 0.04) / 2, lz);
+          leg.castShadow = true;
+          group.add(leg);
+        }
+      }
+
+      const mag1 = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.24, 0.018, 0.18)),
+        track(new THREE.MeshStandardMaterial({ color: '#d7e2ea', roughness: 0.7 })),
+      );
+      mag1.position.set(-0.22, 0.173, 0.02);
+      mag1.rotation.y = 0.16;
+      const mag2 = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.22, 0.016, 0.17)),
+        track(new THREE.MeshStandardMaterial({ color: '#e6c8b5', roughness: 0.72 })),
+      );
+      mag2.position.set(-0.20, 0.19, 0.01);
+      mag2.rotation.y = -0.1;
+      group.add(mag1, mag2);
+      break;
+    }
+
+    case 'tv_cabinet': {
+      const cabW = 1.66;
+      const cabD = 0.48;
+      const cabH = ROOM_BOUNDS.tvCabinetTopY;
+      const legGeo = track(new THREE.CylinderGeometry(0.026, 0.018, 0.14, 10));
+      for (const lx of [-cabW / 2 + 0.10, cabW / 2 - 0.10]) {
+        for (const lz of [-cabD / 2 + 0.08, cabD / 2 - 0.08]) {
+          const leg = new THREE.Mesh(legGeo, ctx.matDarkOak);
+          leg.position.set(lx, 0.07, lz);
+          leg.castShadow = true;
+          group.add(leg);
+        }
+      }
+
+      const body = new THREE.Mesh(track(new THREE.BoxGeometry(cabW, cabH - 0.18, cabD)), ctx.matDarkOak);
+      body.position.y = 0.14 + (cabH - 0.18) / 2;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      const topBoard = new THREE.Mesh(track(new THREE.BoxGeometry(cabW + 0.04, 0.04, cabD + 0.03)), ctx.matOak);
+      topBoard.position.y = cabH - 0.02;
+      topBoard.castShadow = true;
+      topBoard.receiveShadow = true;
+      group.add(body, topBoard);
+
+      for (const side of [-1, 1]) {
+        const door = new THREE.Mesh(track(new THREE.BoxGeometry(0.50, 0.32, 0.026)), ctx.matOak);
+        door.position.set(side * 0.54, 0.33, cabD / 2 + 0.012);
+        door.castShadow = true;
+        const knob = new THREE.Mesh(track(new THREE.SphereGeometry(0.015, 10, 8)), ctx.matBrass);
+        knob.position.set(side * 0.35, 0.33, cabD / 2 + 0.034);
+        group.add(door, knob);
+      }
+
+      const niche = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.48, 0.28, 0.03)),
+        track(new THREE.MeshStandardMaterial({ color: '#242934', roughness: 0.65 })),
+      );
+      niche.position.set(0, 0.33, cabD / 2 - 0.005);
+      const mediaBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.30, 0.045, 0.18)), ctx.matDarkSteel);
+      mediaBox.position.set(0, 0.24, cabD / 2 - 0.02);
+      const mediaLed = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.04, 0.01, 0.01)),
+        track(new THREE.MeshStandardMaterial({ color: '#6ec89c', emissive: '#6ec89c', emissiveIntensity: 1.2 })),
+      );
+      mediaLed.position.set(0.09, 0.24, cabD / 2 + 0.072);
+      group.add(niche, mediaBox, mediaLed);
+      break;
+    }
+
+    case 'tv': {
+      const standBase = new THREE.Mesh(track(new THREE.BoxGeometry(0.44, 0.024, 0.20)), ctx.matDarkSteel);
+      standBase.position.y = 0.012;
+      standBase.castShadow = true;
+      const neck = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 0.14, 0.04)), ctx.matDarkSteel);
+      neck.position.set(0, 0.08, -0.02);
+      const bezel = new THREE.Mesh(track(new THREE.BoxGeometry(1.18, 0.66, 0.036)), ctx.matDarkSteel);
+      bezel.position.set(0, 0.42, 0);
+      bezel.castShadow = true;
+
+      const tvCanvas = document.createElement('canvas');
+      tvCanvas.width = 512;
+      tvCanvas.height = 288;
+      const tvCtx = tvCanvas.getContext('2d')!;
+      drawTvScreen(tvCtx, true, 0);
+      const tvTex = track(new THREE.CanvasTexture(tvCanvas));
+      tvTex.colorSpace = THREE.SRGBColorSpace;
+      tvTex.anisotropy = ctx.maxAniso;
+
+      const tvScreenMat = track(
+        new THREE.MeshStandardMaterial({
+          map: tvTex,
+          emissiveMap: tvTex,
+          emissive: new THREE.Color('#ffffff'),
+          emissiveIntensity: 0.72,
+          roughness: 0.16,
+        }),
+      );
+      const tvScreen = new THREE.Mesh(track(new THREE.PlaneGeometry(1.12, 0.60)), tvScreenMat);
+      tvScreen.position.set(0, 0.42, 0.02);
+
+      const ledDotMat = track(
+        new THREE.MeshStandardMaterial({ color: '#6ec89c', emissive: '#6ec89c', emissiveIntensity: 1.3 }),
+      );
+      const ledDot = new THREE.Mesh(track(new THREE.SphereGeometry(0.008, 8, 8)), ledDotMat);
+      ledDot.position.set(0.50, 0.105, 0.02);
+      group.add(standBase, neck, bezel, tvScreen, ledDot);
+
+      let lastTvDraw = -1;
+      let prevTvState = true;
+      instance.updateEffects = (_dt, elapsed, flags) => {
+        const tvIsOn = flags.tvOn ?? true;
+        const key = tvIsOn ? Math.floor(elapsed * 4) : -99;
+        if (key !== lastTvDraw || tvIsOn !== prevTvState) {
+          lastTvDraw = key;
+          prevTvState = tvIsOn;
+          drawTvScreen(tvCtx, tvIsOn, elapsed);
+          tvTex.needsUpdate = true;
+        }
+        tvScreenMat.emissiveIntensity = tvIsOn ? 0.75 : 0.04;
+        ledDotMat.color.set(tvIsOn ? '#6ec89c' : '#e05b5b');
+        ledDotMat.emissive.set(tvIsOn ? '#6ec89c' : '#e05b5b');
+      };
+      break;
+    }
+
+    case 'flower_pot_table': {
+      const vaseBody = new THREE.Mesh(track(new THREE.CylinderGeometry(0.068, 0.048, 0.13, 16)), ctx.matCeramic);
+      vaseBody.position.y = 0.065;
+      vaseBody.castShadow = true;
+      const vaseNeck = new THREE.Mesh(track(new THREE.CylinderGeometry(0.044, 0.062, 0.04, 16)), ctx.matCeramic);
+      vaseNeck.position.y = 0.14;
+      const moss = new THREE.Mesh(track(new THREE.SphereGeometry(0.042, 10, 8)), ctx.matLeaf2);
+      moss.scale.y = 0.45;
+      moss.position.y = 0.15;
+      group.add(vaseBody, vaseNeck, moss);
+
+      const leafGeo = track(new THREE.SphereGeometry(0.048, 8, 6));
+      leafGeo.scale(0.65, 0.14, 1.35);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const leaf = new THREE.Mesh(leafGeo, i % 2 === 0 ? ctx.matLeaf1 : ctx.matLeaf2);
+        leaf.position.set(Math.cos(a) * 0.055, 0.19, Math.sin(a) * 0.055);
+        leaf.rotation.set(0.45, -a + Math.PI / 2, 0);
+        leaf.castShadow = true;
+        group.add(leaf);
+      }
+
+      const bloomColors = ['#f09080', '#f7cf70', '#d8a6e8', '#f5b09a'];
+      const bloomCoords: Array<[number, number, number]> = [
+        [0, 0.255, 0],
+        [-0.045, 0.232, 0.032],
+        [0.045, 0.232, 0.024],
+        [0.01, 0.228, -0.045],
+      ];
+      bloomCoords.forEach(([bx, by, bz], idx) => {
+        const stem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.005, 0.006, 0.09, 6)), ctx.matLeaf2);
+        stem.position.set(bx * 0.5, 0.19, bz * 0.5);
+        const bloom = new THREE.Mesh(
+          track(new THREE.SphereGeometry(0.028, 10, 8)),
+          track(new THREE.MeshStandardMaterial({ color: bloomColors[idx], roughness: 0.72 })),
+        );
+        bloom.position.set(bx, by, bz);
+        bloom.castShadow = true;
+        group.add(stem, bloom);
+      });
+      break;
+    }
+
+    case 'rug': {
+      const rugTex = track(makeLivingRugTexture(ctx.maxAniso));
+      const rugBody = new THREE.Mesh(
+        track(new THREE.BoxGeometry(2.42, 0.012, 1.38)),
+        track(new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.96 })),
+      );
+      rugBody.position.y = 0.006;
+      rugBody.receiveShadow = true;
+      group.add(rugBody);
+      break;
+    }
+
+    case 'toilet': {
+      const ped = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.17, 0.34, 16)), ctx.matCeramic);
+      ped.position.set(0, 0.17, 0.05);
+      ped.castShadow = true;
+      const bowl = new THREE.Mesh(track(new THREE.CylinderGeometry(0.195, 0.145, 0.14, 18)), ctx.matCeramic);
+      bowl.scale.set(0.95, 1, 1.18);
+      bowl.position.set(0, 0.36, 0.06);
+      bowl.castShadow = true;
+      const rim = new THREE.Mesh(track(new THREE.TorusGeometry(0.165, 0.028, 10, 20)), ctx.matCeramic);
+      rim.rotation.x = Math.PI / 2;
+      rim.scale.set(0.95, 1.18, 1);
+      rim.position.set(0, 0.435, 0.06);
+      const seat = new THREE.Mesh(track(new THREE.TorusGeometry(0.155, 0.022, 10, 20)), ctx.matTrim);
+      seat.rotation.x = Math.PI / 2;
+      seat.scale.set(0.95, 1.18, 1);
+      seat.position.set(0, 0.452, 0.06);
+      const bowlWater = new THREE.Mesh(track(new THREE.CircleGeometry(0.125, 16)), ctx.matWater);
+      bowlWater.rotation.x = -Math.PI / 2;
+      bowlWater.position.set(0, 0.39, 0.06);
+
+      const tank = new THREE.Mesh(track(new THREE.BoxGeometry(0.38, 0.40, 0.18)), ctx.matCeramic);
+      tank.position.set(0, 0.58, -0.20);
+      tank.castShadow = true;
+      const tankLid = new THREE.Mesh(track(new THREE.BoxGeometry(0.41, 0.032, 0.21)), ctx.matCeramic);
+      tankLid.position.set(0, 0.79, -0.20);
+      const flushBtn = new THREE.Mesh(track(new THREE.CylinderGeometry(0.022, 0.022, 0.014, 12)), ctx.matSteel);
+      flushBtn.position.set(0, 0.81, -0.20);
+      group.add(ped, bowl, rim, seat, bowlWater, tank, tankLid, flushBtn);
+      break;
+    }
+
+    case 'bathroom_sink': {
+      const vanW = 0.78;
+      const vanD = 0.48;
+      const cab = new THREE.Mesh(track(new THREE.BoxGeometry(vanW, 0.44, vanD)), ctx.matCabinetSage);
+      cab.position.set(0, 0.56, 0);
+      cab.castShadow = true;
+      cab.receiveShadow = true;
+      for (const side of [-1, 1]) {
+        const leg = new THREE.Mesh(track(new THREE.CylinderGeometry(0.024, 0.018, 0.34, 8)), ctx.matDarkOak);
+        leg.position.set(side * (vanW / 2 - 0.08), 0.17, vanD / 2 - 0.07);
+        const legBack = leg.clone();
+        legBack.position.z = -vanD / 2 + 0.07;
+        const door = new THREE.Mesh(track(new THREE.BoxGeometry(0.34, 0.38, 0.024)), ctx.matCabinetTrim);
+        door.position.set(side * 0.185, 0.56, vanD / 2 + 0.008);
+        const knob = new THREE.Mesh(track(new THREE.SphereGeometry(0.015, 8, 8)), ctx.matBrass);
+        knob.position.set(side * 0.06, 0.56, vanD / 2 + 0.028);
+        group.add(leg, legBack, door, knob);
+      }
+
+      const counterTop = new THREE.Mesh(track(new THREE.BoxGeometry(vanW + 0.04, 0.044, vanD + 0.04)), ctx.matMarble);
+      counterTop.position.set(0, 0.80, 0.01);
+      counterTop.castShadow = true;
+      counterTop.receiveShadow = true;
+
+      const basin = new THREE.Mesh(track(new THREE.CylinderGeometry(0.22, 0.16, 0.13, 20)), ctx.matCeramic);
+      basin.scale.set(1.22, 1, 0.92);
+      basin.position.set(0, 0.87, 0.04);
+      basin.castShadow = true;
+      const drain = new THREE.Mesh(track(new THREE.CylinderGeometry(0.024, 0.024, 0.015, 10)), ctx.matSteel);
+      drain.position.set(0, 0.89, 0.04);
+
+      // Chrome Faucet (Keran Air)
+      const faucetBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.016, 0.022, 0.14, 12)), ctx.matSteel);
+      faucetBase.position.set(0, 0.89, -0.15);
+      const faucetArc = new THREE.Mesh(track(new THREE.TorusGeometry(0.068, 0.013, 10, 16, Math.PI)), ctx.matSteel);
+      faucetArc.rotation.y = Math.PI / 2;
+      faucetArc.position.set(0, 0.96, -0.082);
+      const tapLever = new THREE.Mesh(track(new THREE.BoxGeometry(0.05, 0.012, 0.018)), ctx.matBrass);
+      tapLever.position.set(0.036, 0.92, -0.15);
+
+      const soapPump = new THREE.Mesh(track(new THREE.CylinderGeometry(0.028, 0.03, 0.11, 10)), ctx.matCeramic);
+      soapPump.position.set(-0.28, 0.875, -0.11);
+      const cup = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.028, 0.024, 0.09, 10)),
+        track(new THREE.MeshStandardMaterial({ color: '#7ea290', roughness: 0.35 })),
+      );
+      cup.position.set(0.28, 0.865, -0.11);
+
+      // Vanity Mirror
+      const mirrorFrame = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 28)), ctx.matBrass);
+      mirrorFrame.rotation.x = Math.PI / 2;
+      mirrorFrame.scale.set(1.0, 1.0, 1.18);
+      mirrorFrame.position.set(0, 1.38, -0.22);
+      const mirrorGlass = new THREE.Mesh(
+        track(new THREE.CircleGeometry(0.295, 28)),
+        track(new THREE.MeshStandardMaterial({ color: '#dce9f2', roughness: 0.08, metalness: 0.88 })),
+      );
+      mirrorGlass.position.set(0, 1.38, -0.203);
+
+      const sinkStreamMat = track(
+        new THREE.MeshBasicMaterial({ color: '#9bd8ff', transparent: true, opacity: 0.78, depthWrite: false }),
+      );
+      const sinkStream = new THREE.Mesh(track(new THREE.CylinderGeometry(0.008, 0.012, 0.12, 8)), sinkStreamMat);
+      sinkStream.position.set(0, 0.92, -0.016);
+      sinkStream.visible = false;
+
+      group.add(cab, counterTop, basin, drain, faucetBase, faucetArc, tapLever, soapPump, cup, mirrorFrame, mirrorGlass, sinkStream);
+      instance.updateEffects = (_dt, elapsed, flags) => {
+        const running = Boolean(flags.isWashingHands);
+        sinkStream.visible = running;
+        if (running) {
+          sinkStream.scale.x = 0.85 + Math.sin(elapsed * 20) * 0.18;
+          sinkStream.scale.z = 0.85 + Math.cos(elapsed * 20) * 0.18;
+        }
+      };
+      break;
+    }
+
+    case 'bathtub': {
+      const tubW = 1.66;
+      const tubD = 0.82;
+      const outer = new THREE.Mesh(track(new THREE.BoxGeometry(tubW, 0.54, tubD)), ctx.matCeramic);
+      outer.position.y = 0.27;
+      outer.castShadow = true;
+      outer.receiveShadow = true;
+      const rim = new THREE.Mesh(track(new THREE.BoxGeometry(tubW + 0.06, 0.055, tubD + 0.06)), ctx.matCeramic);
+      rim.position.y = 0.54;
+      rim.castShadow = true;
+      const waterSurface = new THREE.Mesh(track(new THREE.PlaneGeometry(tubW - 0.18, tubD - 0.18)), ctx.matWater);
+      waterSurface.rotation.x = -Math.PI / 2;
+      waterSurface.position.y = 0.505;
+      const pillow = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.08, 0.34)), ctx.matFabricCream);
+      pillow.position.set(-tubW / 2 + 0.12, 0.57, 0);
+      pillow.rotation.z = -0.3;
+
+      // Chrome Tub Faucet (Keran Air Bak Berendam)
+      const fillerStem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.020, 0.024, 0.22, 12)), ctx.matSteel);
+      fillerStem.position.set(tubW / 2 - 0.06, 0.65, 0);
+      const fillerSpout = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.024, 0.048)), ctx.matSteel);
+      fillerSpout.position.set(tubW / 2 - 0.12, 0.74, 0);
+      const mixerKnob = new THREE.Mesh(track(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12)), ctx.matBrass);
+      mixerKnob.position.set(tubW / 2 - 0.06, 0.68, 0.10);
+
+      const bathStreamMat = track(
+        new THREE.MeshBasicMaterial({ color: '#9bd8ff', transparent: true, opacity: 0.74, depthWrite: false }),
+      );
+      const bathStream = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.020, 0.22, 10)), bathStreamMat);
+      bathStream.position.set(tubW / 2 - 0.18, 0.62, 0);
+      bathStream.visible = false;
+
+      const bathSteam: THREE.Sprite[] = [
+        makeSoftCircleSprite('rgba(255,255,255,0.62)'),
+        makeSoftCircleSprite('rgba(235,248,255,0.55)'),
+        makeSoftCircleSprite('rgba(255,255,255,0.48)'),
+      ];
+      bathSteam.forEach((sp) => {
+        sp.visible = false;
+        track(sp.material);
+        if (sp.material.map) track(sp.material.map);
+        group.add(sp);
+      });
+
+      group.add(outer, rim, waterSurface, pillow, fillerStem, fillerSpout, mixerKnob, bathStream);
+      instance.updateEffects = (_dt, elapsed, flags) => {
+        const active = Boolean(flags.isTakingBath);
+        bathStream.visible = active;
+        if (active) {
+          bathStream.scale.x = 0.88 + Math.sin(elapsed * 16) * 0.15;
+          bathStream.scale.z = 0.88 + Math.cos(elapsed * 16) * 0.15;
+        }
+        waterSurface.position.y = active ? 0.515 + Math.sin(elapsed * 3.2) * 0.008 : 0.49;
+        bathSteam.forEach((sp, idx) => {
+          sp.visible = active;
+          if (active) {
+            const ph = (elapsed * 0.52 + idx * 0.33) % 1;
+            sp.position.set(-0.3 + idx * 0.32 + Math.sin(ph * 6) * 0.06, 0.58 + ph * 0.42, Math.cos(ph * 5) * 0.06);
+            const sc = 0.18 + ph * 0.22;
+            sp.scale.set(sc, sc, 1);
+            sp.material.opacity = Math.sin(ph * Math.PI) * 0.65;
+          }
+        });
+      };
+      break;
+    }
+
+    case 'shower_unit': {
+      const shW = 1.06;
+      const shD = 0.96;
+      const tray = new THREE.Mesh(track(new THREE.BoxGeometry(shW, 0.065, shD)), ctx.matCeramic);
+      tray.position.y = 0.0325;
+      tray.receiveShadow = true;
+      tray.castShadow = true;
+      const duckboard = new THREE.Mesh(track(new THREE.BoxGeometry(shW - 0.16, 0.022, shD - 0.16)), ctx.matOak);
+      duckboard.position.y = 0.072;
+      duckboard.receiveShadow = true;
+      const drainPlate = new THREE.Mesh(track(new THREE.CylinderGeometry(0.055, 0.055, 0.01, 14)), ctx.matSteel);
+      drainPlate.position.set(0, 0.082, -0.18);
+
+      // Shower Mixer (Keran Air) + Riser Pipe + Rain Shower Head
+      const mixerPlate = new THREE.Mesh(track(new THREE.BoxGeometry(0.22, 0.08, 0.04)), ctx.matSteel);
+      mixerPlate.position.set(0, 1.04, -shD / 2 + 0.05);
+      const mixerValve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 12)), ctx.matBrass);
+      mixerValve.rotation.x = Math.PI / 2;
+      mixerValve.position.set(0.05, 1.04, -shD / 2 + 0.08);
+      const riserPipe = new THREE.Mesh(track(new THREE.CylinderGeometry(0.014, 0.014, 1.18, 10)), ctx.matSteel);
+      riserPipe.position.set(0, 1.58, -shD / 2 + 0.05);
+      const topArm = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, 0.38, 10)), ctx.matSteel);
+      topArm.rotation.x = Math.PI / 2;
+      topArm.position.set(0, 2.16, -shD / 2 + 0.24);
+      const rainHead = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 0.022, 0.24)), ctx.matSteel);
+      rainHead.position.set(0, 2.13, -0.06);
+      rainHead.castShadow = true;
+
+      // Shower Curtain Rod + Pleated Tirai Mandi (partially drawn to the left for clear character visibility)
+      const curtainRod = new THREE.Mesh(track(new THREE.CylinderGeometry(0.014, 0.014, shW + 0.04, 10)), ctx.matSteel);
+      curtainRod.rotation.z = Math.PI / 2;
+      curtainRod.position.set(0, 2.08, shD / 2 - 0.04);
+
+      const curtainMat = track(
+        new THREE.MeshStandardMaterial({
+          color: '#e7f0ec',
+          roughness: 0.72,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.88,
+        }),
+      );
+      for (let i = 0; i < 6; i++) {
+        const pleat = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(0.038, 0.044, 1.92, 10, 1, true)),
+          curtainMat,
+        );
+        pleat.position.set(-shW / 2 + 0.06 + i * 0.065, 1.10, shD / 2 - 0.04 + (i % 2) * 0.016);
+        pleat.scale.set(0.85, 1, 0.55);
+        pleat.castShadow = true;
+        group.add(pleat);
+      }
+
+      // Falling water spray strands
+      const sprayMat = track(
+        new THREE.MeshBasicMaterial({ color: '#a8e0ff', transparent: true, opacity: 0.65, depthWrite: false }),
+      );
+      const sprayStrands: THREE.Mesh[] = [];
+      for (let s = 0; s < 5; s++) {
+        const st = new THREE.Mesh(track(new THREE.CylinderGeometry(0.005, 0.009, 1.92, 6)), sprayMat);
+        st.position.set(((s % 3) - 1) * 0.075, 1.14, -0.06 + (s >= 3 ? 0.06 : -0.05));
+        st.visible = false;
+        sprayStrands.push(st);
+        group.add(st);
+      }
+
+      group.add(tray, duckboard, drainPlate, mixerPlate, mixerValve, riserPipe, topArm, rainHead, curtainRod);
+      instance.updateEffects = (_dt, elapsed, flags) => {
+        const active = Boolean(flags.isTakingShower);
+        sprayStrands.forEach((st, idx) => {
+          st.visible = active;
+          if (active) {
+            st.scale.y = 0.92 + Math.sin(elapsed * 22 + idx * 1.4) * 0.08;
+            st.position.y = 1.12 + Math.cos(elapsed * 18 + idx) * 0.04;
+          }
+        });
+      };
+      break;
+    }
+
+    case 'bath_rack': {
+      const rW = 0.44;
+      const rD = 0.32;
+      const postGeo = track(new THREE.CylinderGeometry(0.015, 0.015, 1.12, 8));
+      for (const px of [-rW / 2 + 0.03, rW / 2 - 0.03]) {
+        for (const pz of [-rD / 2 + 0.03, rD / 2 - 0.03]) {
+          const post = new THREE.Mesh(postGeo, ctx.matOak);
+          post.position.set(px, 0.56, pz);
+          post.castShadow = true;
+          group.add(post);
+        }
+      }
+      for (const sy of [0.14, 0.56, 0.96]) {
+        const shelf = new THREE.Mesh(track(new THREE.BoxGeometry(rW, 0.024, rD)), ctx.matOak);
+        shelf.position.y = sy;
+        shelf.castShadow = true;
+        shelf.receiveShadow = true;
+        group.add(shelf);
+      }
+
+      // Top tier: Soap dispenser, shampoo, conditioner, bar soap
+      const soapPump = new THREE.Mesh(track(new THREE.CylinderGeometry(0.032, 0.034, 0.12, 12)), ctx.matCeramic);
+      soapPump.position.set(-0.12, 1.03, 0.02);
+      const pumpNozzle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.008, 0.008, 0.035, 8)), ctx.matBrass);
+      pumpNozzle.position.set(-0.12, 1.105, 0.02);
+      const shampoo = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.032, 0.032, 0.16, 12)),
+        track(new THREE.MeshStandardMaterial({ color: '#c48358', roughness: 0.35 })),
+      );
+      shampoo.position.set(-0.02, 1.05, -0.02);
+      const cond = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.028, 0.028, 0.14, 12)),
+        track(new THREE.MeshStandardMaterial({ color: '#7ea290', roughness: 0.35 })),
+      );
+      cond.position.set(0.07, 1.04, 0.02);
+      const soapBar = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.072, 0.026, 0.052)),
+        track(new THREE.MeshStandardMaterial({ color: '#f3c5c0', roughness: 0.5 })),
+      );
+      soapBar.position.set(0.14, 0.985, 0.06);
+
+      // Middle tier: Rolled towels
+      for (let t = 0; t < 2; t++) {
+        const towel = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(0.055, 0.055, 0.24, 14)),
+          t === 0 ? ctx.matFabricCream : ctx.matDuvet,
+        );
+        towel.rotation.x = Math.PI / 2;
+        towel.position.set(-0.08 + t * 0.14, 0.625, 0);
+        towel.castShadow = true;
+        group.add(towel);
+      }
+
+      // Bottom tier: Woven toiletries basket
+      const basket = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.16, 0.24)), ctx.matDarkOak);
+      basket.position.set(0, 0.23, 0);
+      basket.castShadow = true;
+      group.add(soapPump, pumpNozzle, shampoo, cond, soapBar, basket);
+      break;
+    }
+
+    case 'washing_machine': {
+      const wmBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.84, 0.58)), ctx.matCeramic);
+      wmBody.position.y = 0.43;
+      wmBody.castShadow = true;
+      wmBody.receiveShadow = true;
+      const wmTop = new THREE.Mesh(track(new THREE.BoxGeometry(0.63, 0.025, 0.59)), ctx.matTrim);
+      wmTop.position.y = 0.86;
+      const drawer = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.09, 0.025)), ctx.matFridgeTrim);
+      drawer.position.set(-0.18, 0.76, 0.292);
+      const dial = new THREE.Mesh(track(new THREE.CylinderGeometry(0.032, 0.032, 0.025, 14)), ctx.matSteel);
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(0, 0.76, 0.296);
+      const ledMat = track(
+        new THREE.MeshStandardMaterial({ color: '#45d490', emissive: '#45d490', emissiveIntensity: 0.9 }),
+      );
+      const panelLed = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 0.045, 0.015)), ledMat);
+      panelLed.position.set(0.17, 0.76, 0.292);
+
+      // Front glass porthole drum
+      const doorRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.185, 0.028, 12, 24)), ctx.matSteel);
+      doorRim.position.set(0, 0.41, 0.295);
+      const drumSpinPivot = new THREE.Group();
+      drumSpinPivot.position.set(0, 0.41, 0.27);
+      const drumWater = new THREE.Mesh(track(new THREE.CircleGeometry(0.165, 22)), ctx.matWater);
+      drumSpinPivot.add(drumWater);
+      for (let b = 0; b < 3; b++) {
+        const a = (b / 3) * Math.PI * 2;
+        const cloth = new THREE.Mesh(
+          track(new THREE.BoxGeometry(0.09, 0.06, 0.02)),
+          b === 0 ? ctx.matPillowAccent : ctx.matDuvet,
+        );
+        cloth.position.set(Math.cos(a) * 0.075, Math.sin(a) * 0.075, 0.012);
+        cloth.rotation.z = a;
+        drumSpinPivot.add(cloth);
+      }
+      const doorGlass = new THREE.Mesh(track(new THREE.CircleGeometry(0.172, 22)), ctx.matGlass);
+      doorGlass.position.set(0, 0.41, 0.302);
+
+      group.add(wmBody, wmTop, drawer, dial, panelLed, doorRim, drumSpinPivot, doorGlass);
+      instance.updateEffects = (dt, _elapsed, flags) => {
+        const spinning = Boolean(flags.washingActive);
+        ledMat.emissiveIntensity = spinning ? 1.5 : 0.2;
+        if (spinning) {
+          drumSpinPivot.rotation.z -= dt * 5.2;
+        }
+      };
+      break;
+    }
+
+    case 'lounge_chair': {
+      const lcW = 0.78;
+      const lcD = 1.12;
+      const legGeo = track(new THREE.BoxGeometry(0.055, 0.30, 0.055));
+      for (const lx of [-lcW / 2 + 0.06, lcW / 2 - 0.06]) {
+        for (const lz of [-lcD / 2 + 0.10, lcD / 2 - 0.10]) {
+          const leg = new THREE.Mesh(legGeo, ctx.matDarkOak);
+          leg.position.set(lx, 0.15, lz);
+          leg.castShadow = true;
+          group.add(leg);
+        }
+      }
+      const seatFrame = new THREE.Mesh(track(new THREE.BoxGeometry(lcW, 0.06, lcD)), ctx.matOak);
+      seatFrame.position.y = 0.28;
+      seatFrame.castShadow = true;
+      seatFrame.receiveShadow = true;
+      const cushion = new THREE.Mesh(track(new THREE.BoxGeometry(lcW - 0.10, 0.10, 0.74)), ctx.matFabricCream);
+      cushion.position.set(0, 0.35, 0.14);
+      cushion.castShadow = true;
+
+      const backGrp = new THREE.Group();
+      backGrp.position.set(0, 0.32, -0.22);
+      backGrp.rotation.x = -0.48;
+      const backWood = new THREE.Mesh(track(new THREE.BoxGeometry(lcW - 0.04, 0.56, 0.05)), ctx.matOak);
+      backWood.position.y = 0.28;
+      backWood.castShadow = true;
+      const backPad = new THREE.Mesh(track(new THREE.BoxGeometry(lcW - 0.10, 0.52, 0.085)), ctx.matFabricCream);
+      backPad.position.set(0, 0.28, 0.065);
+      backPad.castShadow = true;
+      const headPillow = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.14, 0.08)), ctx.matDuvet);
+      headPillow.position.set(0, 0.46, 0.125);
+      backGrp.add(backWood, backPad, headPillow);
+
+      for (const side of [-1, 1]) {
+        const armPost = new THREE.Mesh(track(new THREE.BoxGeometry(0.05, 0.26, 0.05)), ctx.matDarkOak);
+        armPost.position.set(side * (lcW / 2 - 0.03), 0.41, 0.26);
+        const armRest = new THREE.Mesh(track(new THREE.BoxGeometry(0.075, 0.04, 0.68)), ctx.matOak);
+        armRest.position.set(side * (lcW / 2 - 0.03), 0.54, 0.02);
+        armRest.castShadow = true;
+        group.add(armPost, armRest);
+      }
+      group.add(seatFrame, cushion, backGrp);
+      break;
+    }
+
+    case 'patio_table': {
+      const ptH = ROOM_BOUNDS.patioTableTopY;
+      const ptTop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.42, 0.42, 0.042, 24)), ctx.matOak);
+      ptTop.position.y = ptH - 0.021;
+      ptTop.castShadow = true;
+      ptTop.receiveShadow = true;
+      const ptRing = new THREE.Mesh(track(new THREE.CylinderGeometry(0.43, 0.43, 0.034, 24)), ctx.matDarkSteel);
+      ptRing.position.y = ptH - 0.024;
+      const baseFoot = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.26, 0.03, 20)), ctx.matDarkSteel);
+      baseFoot.position.y = 0.015;
+      const centerCol = new THREE.Mesh(track(new THREE.CylinderGeometry(0.036, 0.045, ptH - 0.05, 14)), ctx.matDarkSteel);
+      centerCol.position.y = (ptH - 0.04) / 2;
+      centerCol.castShadow = true;
+
+      const coaster = new THREE.Mesh(track(new THREE.CylinderGeometry(0.055, 0.055, 0.008, 12)), ctx.matPot);
+      coaster.position.set(0.18, ptH + 0.004, 0.10);
+      group.add(ptRing, ptTop, baseFoot, centerCol, coaster);
+      break;
+    }
+
+    case 'balcony_planter': {
+      const bpW = 0.92;
+      const bpD = 0.34;
+      const planterBox = new THREE.Mesh(track(new THREE.BoxGeometry(bpW, 0.30, bpD)), ctx.matDarkOak);
+      planterBox.position.y = 0.16;
+      planterBox.castShadow = true;
+      planterBox.receiveShadow = true;
+      const rim = new THREE.Mesh(track(new THREE.BoxGeometry(bpW + 0.04, 0.035, bpD + 0.04)), ctx.matOak);
+      rim.position.y = 0.31;
+      const soil = new THREE.Mesh(track(new THREE.BoxGeometry(bpW - 0.06, 0.02, bpD - 0.06)), ctx.matSoil);
+      soil.position.y = 0.315;
+      group.add(planterBox, rim, soil);
+
+      const foliage = new THREE.Group();
+      foliage.position.y = 0.32;
+      const leafGeo = track(new THREE.SphereGeometry(0.10, 8, 6));
+      leafGeo.scale(0.55, 0.12, 1.55);
+      for (let i = 0; i < 12; i++) {
+        const px = -0.34 + (i / 11) * 0.68;
+        const pz = ((i % 2) - 0.5) * 0.10;
+        const h = 0.22 + (i % 3) * 0.09;
+        const blade = new THREE.Mesh(
+          track(new THREE.BoxGeometry(0.042, h, 0.012)),
+          i % 2 === 0 ? ctx.matLeaf1 : ctx.matLeaf2,
+        );
+        blade.position.set(px, h / 2, pz);
+        blade.rotation.set(((i % 3) - 1) * 0.16, (i % 4) * 0.35, ((i % 2) - 0.5) * 0.15);
+        blade.castShadow = true;
+        foliage.add(blade);
+
+        if (i % 3 === 0) {
+          const leaf = new THREE.Mesh(leafGeo, ctx.matLeaf1);
+          leaf.position.set(px, 0.14, pz + 0.06);
+          leaf.rotation.x = 0.45;
+          foliage.add(leaf);
+        }
+      }
+      const flColors = ['#f28c7d', '#f6d16e', '#ffffff'];
+      for (let f = 0; f < 3; f++) {
+        const flower = new THREE.Mesh(
+          track(new THREE.SphereGeometry(0.035, 8, 8)),
+          track(new THREE.MeshStandardMaterial({ color: flColors[f], roughness: 0.7 })),
+        );
+        flower.position.set(-0.24 + f * 0.24, 0.28, 0.05);
+        foliage.add(flower);
+      }
+      group.add(foliage);
+      instance.updateEffects = (_dt, elapsed) => {
+        foliage.rotation.z = Math.sin(elapsed * 1.4 + uid.length) * 0.025;
+      };
+      break;
+    }
   }
 
   return instance;
@@ -1440,7 +2334,7 @@ export interface RoomItemManager {
       timeHours: number;
     },
   ) => void;
-  getHitboxes: (windowHitbox: THREE.Mesh) => THREE.Mesh[];
+  getHitboxes: (windowHitbox?: THREE.Mesh) => THREE.Mesh[];
   getGroup: (uid: string) => THREE.Group | undefined;
   setLampStateAll: (on: boolean) => void;
   setPaintingArtAll: (art: PaintingArtId) => void;
@@ -1451,7 +2345,7 @@ export interface RoomItemManager {
   updateEffectsAll: (
     dt: number,
     elapsed: number,
-    flags: { isCooking: boolean; isWashing: boolean; lightOn: boolean },
+    flags: DecorEffectFlags,
   ) => void;
   dispose: () => void;
 }
@@ -1499,8 +2393,8 @@ export function createRoomItemManager(
   return {
     instances,
     sync,
-    getHitboxes: (windowHitbox: THREE.Mesh) => {
-      const list: THREE.Mesh[] = [windowHitbox];
+    getHitboxes: (windowHitbox?: THREE.Mesh) => {
+      const list: THREE.Mesh[] = windowHitbox ? [windowHitbox] : [];
       for (const inst of instances.values()) list.push(inst.hitbox);
       return list;
     },

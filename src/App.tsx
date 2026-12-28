@@ -162,7 +162,15 @@ export default function App() {
         localStorage.getItem('atelier_life_game_v2');
       if (raw) {
         const parsed = JSON.parse(raw) as { activeRoom?: string };
-        if (parsed.activeRoom === 'kitchen') return 'kitchen';
+        if (
+          parsed.activeRoom === 'kitchen' ||
+          parsed.activeRoom === 'livingroom' ||
+          parsed.activeRoom === 'bathroom' ||
+          parsed.activeRoom === 'balcony' ||
+          parsed.activeRoom === 'bedroom'
+        ) {
+          return parsed.activeRoom;
+        }
       }
     } catch {
       // ignore storage errors

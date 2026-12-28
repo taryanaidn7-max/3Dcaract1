@@ -5,6 +5,7 @@ import {
   Armchair,
   ArrowDownToLine,
   ArrowLeftRight,
+  Bath,
   BedDouble,
   ChevronDown,
   ChevronLeft,
@@ -34,15 +35,19 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  ShowerHead,
+  Sofa,
   Sparkles,
   Sun,
   Sunrise,
   Sunset,
   Trash2,
+  Tv,
   UserRound,
   Utensils,
   Volume2,
   VolumeX,
+  WashingMachine,
   X,
   ZoomIn,
   ZoomOut,
@@ -51,9 +56,12 @@ import { CharacterConfig } from '../types/character';
 import {
   BedroomInteractionMode,
   CharacterActivity,
+  createDefaultBalconyItems,
+  createDefaultBathroomItems,
   createDefaultBedroomItems,
   createDefaultGameSettings,
   createDefaultKitchenItems,
+  createDefaultLivingRoomItems,
   DECOR_LIBRARY,
   DECOR_ORDER,
   DecorCategory,
@@ -97,6 +105,9 @@ import { updateRigAnimation } from '../engine/animator';
 import { createDecorLibraryContext } from '../engine/decorLibrary';
 import { buildBedroomScene, BedroomSceneAssets } from '../engine/bedroomBuilder';
 import { buildKitchenScene, KitchenSceneAssets } from '../engine/kitchenBuilder';
+import { buildLivingRoomScene, LivingRoomSceneAssets } from '../engine/livingRoomBuilder';
+import { buildBathroomScene, BathroomSceneAssets } from '../engine/bathroomBuilder';
+import { buildBalconyScene, BalconySceneAssets } from '../engine/balconyBuilder';
 import { disposeGroupGeometries } from '../engine/geometryUtils';
 import { playCozyChime, playLampSwitch, playSoftClick, setMasterAudioVolume } from '../engine/gameAudio';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -195,18 +206,46 @@ function migrateLegacyRecordToItems(
   return out.length > 0 ? out : defaults;
 }
 
+function isValidRoomId(val: unknown): val is RoomId {
+  return (
+    val === 'bedroom' ||
+    val === 'kitchen' ||
+    val === 'livingroom' ||
+    val === 'bathroom' ||
+    val === 'balcony'
+  );
+}
+
+function getNextRoomInList(current: RoomId): RoomId {
+  const idx = ROOM_LIST.findIndex((r) => r.id === current);
+  return ROOM_LIST[(idx + 1) % ROOM_LIST.length].id;
+}
+
 function loadSavedGameState(): SavedGameState {
   const defaultBedroom = createDefaultBedroomItems();
   const defaultKitchen = createDefaultKitchenItems();
+  const defaultLiving = createDefaultLivingRoomItems();
+  const defaultBathroom = createDefaultBathroomItems();
+  const defaultBalcony = createDefaultBalconyItems();
   const fallback: SavedGameState = {
     activeRoom: 'bedroom',
     bedroomItems: defaultBedroom,
     kitchenItems: defaultKitchen,
+    livingItems: defaultLiving,
+    bathroomItems: defaultBathroom,
+    balconyItems: defaultBalcony,
     bedroomWindowX: -0.05,
     kitchenWindowX: -1.55,
+    livingWindowX: -0.15,
+    bathroomWindowX: 0.65,
     kitchenLayout: 'stove_left',
     plateContent: 'food',
     kitchenLightOn: false,
+    livingLightOn: false,
+    bathroomLightOn: true,
+    balconyLightOn: false,
+    tvOn: true,
+    washingActive: false,
     timeHours: 9.25,
     autoCycleTime: true,
     lampOn: false,
@@ -221,9 +260,12 @@ function loadSavedGameState(): SavedGameState {
     if (rawV3) {
       const parsed = JSON.parse(rawV3) as Partial<SavedGameState>;
       return {
-        activeRoom: parsed.activeRoom === 'kitchen' ? 'kitchen' : 'bedroom',
+        activeRoom: isValidRoomId(parsed.activeRoom) ? parsed.activeRoom : 'bedroom',
         bedroomItems: sanitizePlacedItems(parsed.bedroomItems, defaultBedroom),
         kitchenItems: sanitizePlacedItems(parsed.kitchenItems, defaultKitchen),
+        livingItems: sanitizePlacedItems(parsed.livingItems, defaultLiving),
+        bathroomItems: sanitizePlacedItems(parsed.bathroomItems, defaultBathroom),
+        balconyItems: sanitizePlacedItems(parsed.balconyItems, defaultBalcony),
         bedroomWindowX:
           typeof parsed.bedroomWindowX === 'number'
             ? THREE.MathUtils.clamp(parsed.bedroomWindowX, ROOM_BOUNDS.bedroomWindowMinX, ROOM_BOUNDS.bedroomWindowMaxX)
@@ -232,10 +274,23 @@ function loadSavedGameState(): SavedGameState {
           typeof parsed.kitchenWindowX === 'number'
             ? THREE.MathUtils.clamp(parsed.kitchenWindowX, ROOM_BOUNDS.kitchenWindowMinX, ROOM_BOUNDS.kitchenWindowMaxX)
             : fallback.kitchenWindowX,
+        livingWindowX:
+          typeof parsed.livingWindowX === 'number'
+            ? THREE.MathUtils.clamp(parsed.livingWindowX, ROOM_BOUNDS.livingWindowMinX, ROOM_BOUNDS.livingWindowMaxX)
+            : fallback.livingWindowX,
+        bathroomWindowX:
+          typeof parsed.bathroomWindowX === 'number'
+            ? THREE.MathUtils.clamp(parsed.bathroomWindowX, ROOM_BOUNDS.bathroomWindowMinX, ROOM_BOUNDS.bathroomWindowMaxX)
+            : fallback.bathroomWindowX,
         kitchenLayout: parsed.kitchenLayout === 'sink_left' ? 'sink_left' : 'stove_left',
         plateContent:
           parsed.plateContent === 'empty' || parsed.plateContent === 'fruit' ? parsed.plateContent : 'food',
         kitchenLightOn: typeof parsed.kitchenLightOn === 'boolean' ? parsed.kitchenLightOn : false,
+        livingLightOn: typeof parsed.livingLightOn === 'boolean' ? parsed.livingLightOn : false,
+        bathroomLightOn: typeof parsed.bathroomLightOn === 'boolean' ? parsed.bathroomLightOn : true,
+        balconyLightOn: typeof parsed.balconyLightOn === 'boolean' ? parsed.balconyLightOn : false,
+        tvOn: typeof parsed.tvOn === 'boolean' ? parsed.tvOn : true,
+        washingActive: typeof parsed.washingActive === 'boolean' ? parsed.washingActive : false,
         timeHours: typeof parsed.timeHours === 'number' ? parsed.timeHours : fallback.timeHours,
         autoCycleTime: typeof parsed.autoCycleTime === 'boolean' ? parsed.autoCycleTime : true,
         lampOn: typeof parsed.lampOn === 'boolean' ? parsed.lampOn : false,
@@ -250,7 +305,8 @@ function loadSavedGameState(): SavedGameState {
     if (!rawLegacy) return fallback;
     const legacy = JSON.parse(rawLegacy) as Record<string, unknown>;
     return {
-      activeRoom: legacy.activeRoom === 'kitchen' ? 'kitchen' : 'bedroom',
+      ...fallback,
+      activeRoom: isValidRoomId(legacy.activeRoom) ? legacy.activeRoom : 'bedroom',
       bedroomItems: migrateLegacyRecordToItems(legacy.placements, 'br', defaultBedroom),
       kitchenItems: migrateLegacyRecordToItems(legacy.kitchenPlacements, 'kt', defaultKitchen),
       bedroomWindowX:
@@ -440,16 +496,24 @@ export function BedroomGameView({
 
   const [bedroomItems, setBedroomItems] = useState<PlacedDecorItem[]>(initialStateRef.current.bedroomItems);
   const [kitchenItems, setKitchenItems] = useState<PlacedDecorItem[]>(initialStateRef.current.kitchenItems);
+  const [livingItems, setLivingItems] = useState<PlacedDecorItem[]>(initialStateRef.current.livingItems);
+  const [bathroomItems, setBathroomItems] = useState<PlacedDecorItem[]>(initialStateRef.current.bathroomItems);
+  const [balconyItems, setBalconyItems] = useState<PlacedDecorItem[]>(initialStateRef.current.balconyItems);
   const [bedroomWindowX, setBedroomWindowX] = useState<number>(initialStateRef.current.bedroomWindowX);
   const [kitchenWindowX, setKitchenWindowX] = useState<number>(initialStateRef.current.kitchenWindowX);
+  const [livingWindowX, setLivingWindowX] = useState<number>(initialStateRef.current.livingWindowX);
+  const [bathroomWindowX, setBathroomWindowX] = useState<number>(initialStateRef.current.bathroomWindowX);
 
   const [kitchenLayout, setKitchenLayout] = useState<KitchenLayoutOrder>(initialStateRef.current.kitchenLayout);
   const [plateContent, setPlateContent] = useState<PlateContentId>(initialStateRef.current.plateContent);
   const [kitchenLightOn, setKitchenLightOn] = useState<boolean>(initialStateRef.current.kitchenLightOn);
+  const [livingLightOn, setLivingLightOn] = useState<boolean>(initialStateRef.current.livingLightOn);
+  const [bathroomLightOn, setBathroomLightOn] = useState<boolean>(initialStateRef.current.bathroomLightOn);
+  const [balconyLightOn, setBalconyLightOn] = useState<boolean>(initialStateRef.current.balconyLightOn);
+  const [tvOn, setTvOn] = useState<boolean>(initialStateRef.current.tvOn);
+  const [washingActive, setWashingActive] = useState<boolean>(initialStateRef.current.washingActive);
   const [edgePortalSide, setEdgePortalSide] = useState<'left' | 'right' | null>(null);
-  const [edgeTargetRoom, setEdgeTargetRoom] = useState<RoomId>(() =>
-    activeRoom === 'bedroom' ? 'kitchen' : 'bedroom',
-  );
+  const [edgeTargetRoom, setEdgeTargetRoom] = useState<RoomId>(() => getNextRoomInList(activeRoom));
 
   const [activity, setActivity] = useState<CharacterActivity>('idle');
   const [contextTargetId, setContextTargetId] = useState<DecorItemId | null>(null);
@@ -503,11 +567,21 @@ export function BedroomGameView({
     selectedUid,
     bedroomItems,
     kitchenItems,
+    livingItems,
+    bathroomItems,
+    balconyItems,
     bedroomWindowX,
     kitchenWindowX,
+    livingWindowX,
+    bathroomWindowX,
     kitchenLayout,
     plateContent,
     kitchenLightOn,
+    livingLightOn,
+    bathroomLightOn,
+    balconyLightOn,
+    tvOn,
+    washingActive,
     activity,
     carriedItem,
     autoCycleTime,
@@ -523,11 +597,21 @@ export function BedroomGameView({
   stateRef.current.selectedUid = selectedUid;
   stateRef.current.bedroomItems = bedroomItems;
   stateRef.current.kitchenItems = kitchenItems;
+  stateRef.current.livingItems = livingItems;
+  stateRef.current.bathroomItems = bathroomItems;
+  stateRef.current.balconyItems = balconyItems;
   stateRef.current.bedroomWindowX = bedroomWindowX;
   stateRef.current.kitchenWindowX = kitchenWindowX;
+  stateRef.current.livingWindowX = livingWindowX;
+  stateRef.current.bathroomWindowX = bathroomWindowX;
   stateRef.current.kitchenLayout = kitchenLayout;
   stateRef.current.plateContent = plateContent;
   stateRef.current.kitchenLightOn = kitchenLightOn;
+  stateRef.current.livingLightOn = livingLightOn;
+  stateRef.current.bathroomLightOn = bathroomLightOn;
+  stateRef.current.balconyLightOn = balconyLightOn;
+  stateRef.current.tvOn = tvOn;
+  stateRef.current.washingActive = washingActive;
   stateRef.current.activity = activity;
   stateRef.current.carriedItem = carriedItem;
   stateRef.current.lampOn = lampOn;
@@ -535,14 +619,22 @@ export function BedroomGameView({
   stateRef.current.autoCycleTime = autoCycleTime;
   stateRef.current.soundEnabled = soundEnabled;
 
-  const getActiveItems = (room: RoomId = stateRef.current.activeRoom): PlacedDecorItem[] =>
-    room === 'kitchen' ? stateRef.current.kitchenItems : stateRef.current.bedroomItems;
+  const getActiveItems = (room: RoomId = stateRef.current.activeRoom): PlacedDecorItem[] => {
+    if (room === 'kitchen') return stateRef.current.kitchenItems;
+    if (room === 'livingroom') return stateRef.current.livingItems;
+    if (room === 'bathroom') return stateRef.current.bathroomItems;
+    if (room === 'balcony') return stateRef.current.balconyItems;
+    return stateRef.current.bedroomItems;
+  };
 
   const setActiveRoomItems = (
     room: RoomId,
     updater: (prev: PlacedDecorItem[]) => PlacedDecorItem[],
   ) => {
     if (room === 'kitchen') setKitchenItems(updater);
+    else if (room === 'livingroom') setLivingItems(updater);
+    else if (room === 'bathroom') setBathroomItems(updater);
+    else if (room === 'balcony') setBalconyItems(updater);
     else setBedroomItems(updater);
   };
 
@@ -573,6 +665,9 @@ export function BedroomGameView({
   const keysRef = useRef<Record<string, boolean>>({});
   const bedroomRef = useRef<BedroomSceneAssets | null>(null);
   const kitchenRef = useRef<KitchenSceneAssets | null>(null);
+  const livingRef = useRef<LivingRoomSceneAssets | null>(null);
+  const bathroomRef = useRef<BathroomSceneAssets | null>(null);
+  const balconyRef = useRef<BalconySceneAssets | null>(null);
   const dragRef = useRef<{
     targetUid: string | 'window';
     plane: THREE.Plane;
@@ -660,7 +755,7 @@ export function BedroomGameView({
 
   // Focus game viewport on mount & room switches so keyboard works right away
   useEffect(() => {
-    setEdgeTargetRoom(activeRoom === 'bedroom' ? 'kitchen' : 'bedroom');
+    setEdgeTargetRoom(getNextRoomInList(activeRoom));
     setSelectedUid(null);
     setContextTargetId(null);
     setEdgePortalSide(null);
@@ -676,8 +771,8 @@ export function BedroomGameView({
     setNearbyPickable(null);
     setActivity('idle');
     if (Math.abs(simRef.current.charX) < 2.6) {
-      simRef.current.charX = activeRoom === 'kitchen' ? 0.25 : -0.2;
-      simRef.current.charZ = 0.45;
+      simRef.current.charX = activeRoom === 'kitchen' ? 0.25 : activeRoom === 'livingroom' ? 0.05 : -0.15;
+      simRef.current.charZ = 0.52;
       simRef.current.charYaw = 0;
     }
     const tid = window.setTimeout(focusGameViewport, 40);
@@ -690,11 +785,21 @@ export function BedroomGameView({
       activeRoom,
       bedroomItems,
       kitchenItems,
+      livingItems,
+      bathroomItems,
+      balconyItems,
       bedroomWindowX,
       kitchenWindowX,
+      livingWindowX,
+      bathroomWindowX,
       kitchenLayout,
       plateContent,
       kitchenLightOn,
+      livingLightOn,
+      bathroomLightOn,
+      balconyLightOn,
+      tvOn,
+      washingActive,
       timeHours: simRef.current.timeHours,
       autoCycleTime,
       lampOn,
@@ -712,11 +817,21 @@ export function BedroomGameView({
     activeRoom,
     bedroomItems,
     kitchenItems,
+    livingItems,
+    bathroomItems,
+    balconyItems,
     bedroomWindowX,
     kitchenWindowX,
+    livingWindowX,
+    bathroomWindowX,
     kitchenLayout,
     plateContent,
     kitchenLightOn,
+    livingLightOn,
+    bathroomLightOn,
+    balconyLightOn,
+    tvOn,
+    washingActive,
     autoCycleTime,
     lampOn,
     paintingArt,
@@ -754,7 +869,13 @@ export function BedroomGameView({
         nextY = getSupportingSurfaceY(nextX, nextZ, prev, ci.uid);
         if (nextY === 0) {
           // Snap gently to the nearest supporting table/desk/counter if character is standing beside one
-          const nearSurf = findClosestItem(prev, ['desk', 'dining_table', 'kitchen_set'], sim.charX, sim.charZ, 1.45);
+          const nearSurf = findClosestItem(
+            prev,
+            ['desk', 'dining_table', 'kitchen_set', 'coffee_table', 'tv_cabinet', 'patio_table'],
+            sim.charX,
+            sim.charZ,
+            1.45,
+          );
           if (nearSurf) {
             const sm = DECOR_LIBRARY[nearSurf.item.id];
             nextX = THREE.MathUtils.clamp(nextX, nearSurf.item.x - sm.halfW + 0.16, nearSurf.item.x + sm.halfW - 0.16);
@@ -814,7 +935,13 @@ export function BedroomGameView({
       sim.activeAction === 'using_pc' ||
       sim.activeAction === 'eating_table' ||
       sim.activeAction === 'cooking' ||
-      sim.activeAction === 'washing_dishes'
+      sim.activeAction === 'washing_dishes' ||
+      sim.activeAction === 'sitting_sofa' ||
+      sim.activeAction === 'sitting_lounge' ||
+      sim.activeAction === 'using_toilet' ||
+      sim.activeAction === 'washing_hands' ||
+      sim.activeAction === 'taking_bath' ||
+      sim.activeAction === 'taking_shower'
     ) {
       stepOutOfSeatedState();
       sim.activeAction = 'idle';
@@ -841,27 +968,31 @@ export function BedroomGameView({
     }
   };
 
+  const getRoomLabel = (room: RoomId) => {
+    const found = ROOM_LIST.find((r) => r.id === room);
+    if (!found) return room;
+    return langRef.current === 'id' ? found.labelId : found.labelEn;
+  };
+
   const switchRoom = (next: RoomId, enterFrom?: 'left' | 'right') => {
     if (next === stateRef.current.activeRoom) return;
     putDownCarriedItem(true);
     if (enterFrom === 'left') {
       simRef.current.charX = -2.95;
-      simRef.current.charZ = 0.35;
+      simRef.current.charZ = 0.42;
       simRef.current.charYaw = Math.PI / 2;
     } else if (enterFrom === 'right') {
       simRef.current.charX = 2.95;
-      simRef.current.charZ = 0.35;
+      simRef.current.charZ = 0.42;
       simRef.current.charYaw = -Math.PI / 2;
     } else {
-      simRef.current.charX = next === 'kitchen' ? 0.25 : -0.2;
-      simRef.current.charZ = 0.45;
+      simRef.current.charX = next === 'kitchen' ? 0.25 : next === 'livingroom' ? 0.05 : -0.15;
+      simRef.current.charZ = 0.52;
       simRef.current.charYaw = 0;
     }
     onChangeRoom(next);
     showToast(
-      next === 'kitchen'
-        ? t('Entered Kitchen', 'Pindah ke Dapur')
-        : t('Entered Bedroom', 'Pindah ke Kamar Tidur'),
+      langRef.current === 'id' ? `Masuk ke ${getRoomLabel(next)}` : `Entered ${getRoomLabel(next)}`,
     );
     playSoftClick(stateRef.current.soundEnabled);
   };
@@ -908,6 +1039,48 @@ export function BedroomGameView({
         const spot = localToWorldXZ(ch, 0, 0.56);
         sim.charX = THREE.MathUtils.clamp(spot.x, -3.2, 3.2);
         sim.charZ = THREE.MathUtils.clamp(spot.z, -0.8, 0.95);
+      }
+    } else if (act === 'sitting_sofa') {
+      const sofa = sitItem ?? items.find((i) => i.id === 'sofa');
+      if (sofa) {
+        const spot = localToWorldXZ(sofa, 0, 0.68);
+        sim.charX = THREE.MathUtils.clamp(spot.x, -3.4, 3.4);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, -0.78, 0.98);
+      }
+    } else if (act === 'sitting_lounge') {
+      const lc = sitItem ?? items.find((i) => i.id === 'lounge_chair');
+      if (lc) {
+        const spot = localToWorldXZ(lc, 0.52, 0.25);
+        sim.charX = THREE.MathUtils.clamp(spot.x, -3.4, 3.4);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, -0.78, 0.98);
+      }
+    } else if (act === 'using_toilet') {
+      const tl = sitItem ?? items.find((i) => i.id === 'toilet');
+      if (tl) {
+        const spot = localToWorldXZ(tl, 0, 0.62);
+        sim.charX = THREE.MathUtils.clamp(spot.x, -3.4, 3.4);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, -0.78, 0.98);
+      }
+    } else if (act === 'washing_hands') {
+      const sk = sitItem ?? items.find((i) => i.id === 'bathroom_sink');
+      if (sk) {
+        const spot = localToWorldXZ(sk, 0, 0.66);
+        sim.charX = THREE.MathUtils.clamp(spot.x, -3.4, 3.4);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, -0.78, 0.98);
+      }
+    } else if (act === 'taking_bath') {
+      const tb = sitItem ?? items.find((i) => i.id === 'bathtub');
+      if (tb) {
+        const spot = localToWorldXZ(tb, 0, 0.72);
+        sim.charX = THREE.MathUtils.clamp(spot.x, -3.4, 3.4);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, -0.78, 0.98);
+      }
+    } else if (act === 'taking_shower') {
+      const sh = sitItem ?? items.find((i) => i.id === 'shower_unit');
+      if (sh) {
+        const spot = localToWorldXZ(sh, 0.1, 0.76);
+        sim.charX = THREE.MathUtils.clamp(spot.x, -3.4, 3.4);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, -0.78, 0.98);
       }
     }
     sim.activeSitUid = null;
@@ -1034,6 +1207,120 @@ export function BedroomGameView({
       setActivity('walking');
       if (targetAct === 'sleeping_bed') playCozyChime(stateRef.current.soundEnabled, true);
       else playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'sitting_sofa') {
+      const sofa = resolveTarget(['sofa']);
+      if (!sofa) {
+        showToast(t('Add a Living Sofa first in Arrange', 'Tambahkan Sofa Tamu dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(sofa, 0, 0.62);
+      sim.activeSitUid = sofa.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.45, 3.45),
+        z: THREE.MathUtils.clamp(approach.z, -0.78, 0.98),
+        then: { act: 'sitting_sofa', targetUid: sofa.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'sitting_lounge') {
+      const lc = resolveTarget(['lounge_chair']);
+      if (!lc) {
+        showToast(t('Add a Lounge Chair first in Arrange', 'Tambahkan Kursi Santai dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(lc, 0.48, 0.15);
+      sim.activeSitUid = lc.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.45, 3.45),
+        z: THREE.MathUtils.clamp(approach.z, -0.78, 0.98),
+        then: { act: 'sitting_lounge', targetUid: lc.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'using_toilet') {
+      const tl = resolveTarget(['toilet']);
+      if (!tl) {
+        showToast(t('Add a Toilet first in Arrange', 'Tambahkan Toilet Duduk dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(tl, 0, 0.56);
+      sim.activeSitUid = tl.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.45, 3.45),
+        z: THREE.MathUtils.clamp(approach.z, -0.78, 0.98),
+        then: { act: 'using_toilet', targetUid: tl.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'washing_hands') {
+      const sk = resolveTarget(['bathroom_sink']);
+      if (!sk) {
+        showToast(t('Add a Bathroom Sink first in Arrange', 'Tambahkan Wastapel dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(sk, 0, 0.56);
+      sim.activeSitUid = sk.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.45, 3.45),
+        z: THREE.MathUtils.clamp(approach.z, -0.78, 0.98),
+        then: { act: 'washing_hands', targetUid: sk.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'taking_bath') {
+      const tb = resolveTarget(['bathtub']);
+      if (!tb) {
+        showToast(t('Add a Bathtub first in Arrange', 'Tambahkan Bak Berendam dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(tb, 0, 0.66);
+      sim.activeSitUid = tb.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.45, 3.45),
+        z: THREE.MathUtils.clamp(approach.z, -0.78, 0.98),
+        then: { act: 'taking_bath', targetUid: tb.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playCozyChime(stateRef.current.soundEnabled, false);
+      return;
+    }
+
+    if (targetAct === 'taking_shower') {
+      const sh = resolveTarget(['shower_unit']);
+      if (!sh) {
+        showToast(t('Add a Shower first in Arrange', 'Tambahkan Shower dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(sh, 0.08, 0.68);
+      sim.activeSitUid = sh.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.45, 3.45),
+        z: THREE.MathUtils.clamp(approach.z, -0.78, 0.98),
+        then: { act: 'taking_shower', targetUid: sh.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
     }
   };
 
@@ -1046,6 +1333,12 @@ export function BedroomGameView({
       act === 'sleeping_bed' ||
       act === 'using_pc' ||
       act === 'eating_table' ||
+      act === 'sitting_sofa' ||
+      act === 'sitting_lounge' ||
+      act === 'using_toilet' ||
+      act === 'washing_hands' ||
+      act === 'taking_bath' ||
+      act === 'taking_shower' ||
       act === 'sitting_floor' ||
       act === 'crouching' ||
       act === 'crouch_walking' ||
@@ -1067,6 +1360,26 @@ export function BedroomGameView({
     const nearDiningChair = findClosestItem(items, 'dining_chair', sim.charX, sim.charZ, 1.65);
     if (nearDiningChair) {
       startWalkToActivity('eating_table', nearDiningChair.item.uid);
+      return;
+    }
+    const nearSofa = findClosestItem(items, 'sofa', sim.charX, sim.charZ, 1.85);
+    if (nearSofa) {
+      startWalkToActivity('sitting_sofa', nearSofa.item.uid);
+      return;
+    }
+    const nearLounge = findClosestItem(items, 'lounge_chair', sim.charX, sim.charZ, 1.65);
+    if (nearLounge) {
+      startWalkToActivity('sitting_lounge', nearLounge.item.uid);
+      return;
+    }
+    const nearToilet = findClosestItem(items, 'toilet', sim.charX, sim.charZ, 1.45);
+    if (nearToilet) {
+      startWalkToActivity('using_toilet', nearToilet.item.uid);
+      return;
+    }
+    const nearTub = findClosestItem(items, 'bathtub', sim.charX, sim.charZ, 1.75);
+    if (nearTub) {
+      startWalkToActivity('taking_bath', nearTub.item.uid);
       return;
     }
     const nearBed = findClosestItem(items, 'bed', sim.charX, sim.charZ, 1.85);
@@ -1094,12 +1407,37 @@ export function BedroomGameView({
   };
 
   const toggleLampOrLight = () => {
-    if (stateRef.current.activeRoom === 'kitchen') {
+    const room = stateRef.current.activeRoom;
+    if (room === 'kitchen') {
       setKitchenLightOn((prev) => {
         const next = !prev;
         setLampOn(next);
         playLampSwitch(stateRef.current.soundEnabled, next);
         showToast(next ? t('Lights turned on', 'Lampu dinyalakan') : t('Lights turned off', 'Lampu dimatikan'));
+        return next;
+      });
+    } else if (room === 'livingroom') {
+      setLivingLightOn((prev) => {
+        const next = !prev;
+        setLampOn(next);
+        playLampSwitch(stateRef.current.soundEnabled, next);
+        showToast(next ? t('Lights turned on', 'Lampu dinyalakan') : t('Lights turned off', 'Lampu dimatikan'));
+        return next;
+      });
+    } else if (room === 'bathroom') {
+      setBathroomLightOn((prev) => {
+        const next = !prev;
+        setLampOn(next);
+        playLampSwitch(stateRef.current.soundEnabled, next);
+        showToast(next ? t('Lights turned on', 'Lampu dinyalakan') : t('Lights turned off', 'Lampu dimatikan'));
+        return next;
+      });
+    } else if (room === 'balcony') {
+      setBalconyLightOn((prev) => {
+        const next = !prev;
+        setLampOn(next);
+        playLampSwitch(stateRef.current.soundEnabled, next);
+        showToast(next ? t('Terrace lights on', 'Lampu balkon nyala') : t('Terrace lights off', 'Lampu balkon mati'));
         return next;
       });
     } else {
@@ -1131,14 +1469,25 @@ export function BedroomGameView({
   };
 
   const nudgeCurrentWindow = (deltaX: number) => {
-    if (stateRef.current.activeRoom === 'kitchen') {
+    const room = stateRef.current.activeRoom;
+    if (room === 'kitchen') {
       setKitchenWindowX((x) =>
         Number(THREE.MathUtils.clamp(x + deltaX, ROOM_BOUNDS.kitchenWindowMinX, ROOM_BOUNDS.kitchenWindowMaxX).toFixed(2)),
       );
-    } else {
+    } else if (room === 'livingroom') {
+      setLivingWindowX((x) =>
+        Number(THREE.MathUtils.clamp(x + deltaX, ROOM_BOUNDS.livingWindowMinX, ROOM_BOUNDS.livingWindowMaxX).toFixed(2)),
+      );
+    } else if (room === 'bathroom') {
+      setBathroomWindowX((x) =>
+        Number(THREE.MathUtils.clamp(x + deltaX, ROOM_BOUNDS.bathroomWindowMinX, ROOM_BOUNDS.bathroomWindowMaxX).toFixed(2)),
+      );
+    } else if (room === 'bedroom') {
       setBedroomWindowX((x) =>
         Number(THREE.MathUtils.clamp(x + deltaX, ROOM_BOUNDS.bedroomWindowMinX, ROOM_BOUNDS.bedroomWindowMaxX).toFixed(2)),
       );
+    } else {
+      showToast(t('Open balcony faces outdoors directly', 'Balkon terbuka menghadap langsung ke pemandangan luar'));
     }
   };
 
@@ -1155,12 +1504,34 @@ export function BedroomGameView({
     });
   };
 
+  const toggleTvPower = () => {
+    setTvOn((prev) => {
+      const next = !prev;
+      playSoftClick(stateRef.current.soundEnabled);
+      showToast(next ? t('TV turned on', 'TV dinyalakan') : t('TV turned off', 'TV dimatikan'));
+      return next;
+    });
+  };
+
+  const toggleWasher = () => {
+    setWashingActive((prev) => {
+      const next = !prev;
+      playSoftClick(stateRef.current.soundEnabled);
+      showToast(next ? t('Washing machine running', 'Mesin cuci dinyalakan') : t('Washing machine stopped', 'Mesin cuci dimatikan'));
+      return next;
+    });
+  };
+
   const applyTimePreset = (preset: TimePresetId) => {
     const target = preset === 'morning' ? 7.5 : preset === 'day' ? 12.5 : preset === 'sunset' ? 17.8 : 22.0;
     simRef.current.timeHours = target;
     setTimeHours(target);
     if (preset === 'night') {
-      if (stateRef.current.activeRoom === 'kitchen' && !stateRef.current.kitchenLightOn) setKitchenLightOn(true);
+      const r = stateRef.current.activeRoom;
+      if (r === 'kitchen' && !stateRef.current.kitchenLightOn) setKitchenLightOn(true);
+      if (r === 'livingroom' && !stateRef.current.livingLightOn) setLivingLightOn(true);
+      if (r === 'bathroom' && !stateRef.current.bathroomLightOn) setBathroomLightOn(true);
+      if (r === 'balcony' && !stateRef.current.balconyLightOn) setBalconyLightOn(true);
       if (!stateRef.current.lampOn) setLampOn(true);
     }
     playCozyChime(stateRef.current.soundEnabled, preset === 'night');
@@ -1183,7 +1554,13 @@ export function BedroomGameView({
       act === 'using_pc' ||
       act === 'cooking' ||
       act === 'washing_dishes' ||
-      act === 'eating_table'
+      act === 'eating_table' ||
+      act === 'sitting_sofa' ||
+      act === 'sitting_lounge' ||
+      act === 'using_toilet' ||
+      act === 'washing_hands' ||
+      act === 'taking_bath' ||
+      act === 'taking_shower'
     ) {
       return startWalkToActivity('idle');
     }
@@ -1200,12 +1577,23 @@ export function BedroomGameView({
 
     if (near.id === 'bed') startWalkToActivity('sitting_bed', near.uid);
     else if (near.id === 'chair') startWalkToActivity('sitting_chair', near.uid);
+    else if (near.id === 'sofa') startWalkToActivity('sitting_sofa', near.uid);
+    else if (near.id === 'lounge_chair') startWalkToActivity('sitting_lounge', near.uid);
+    else if (near.id === 'toilet') startWalkToActivity('using_toilet', near.uid);
+    else if (near.id === 'bathroom_sink') startWalkToActivity('washing_hands', near.uid);
+    else if (near.id === 'bathtub') startWalkToActivity('taking_bath', near.uid);
+    else if (near.id === 'shower_unit') startWalkToActivity('taking_shower', near.uid);
+    else if (near.id === 'tv' || near.id === 'tv_cabinet') toggleTvPower();
+    else if (near.id === 'washing_machine') toggleWasher();
+    else if (near.id === 'bath_rack') triggerEmoteAction('waving', t('Taking soap & towel', 'Mengambil sabun & handuk'));
     else if (near.id === 'pc') {
       const nearChair = findClosestItem(getActiveItems(), 'chair', sim.charX, sim.charZ, 3.0);
       if (nearChair) startWalkToActivity('using_pc', nearChair.item.uid);
       else triggerEmoteAction('waving', t('Place a Study Chair nearby to use Laptop', 'Taruh Kursi Belajar dekat laptop untuk memakainya'));
     } else if (near.id === 'dining_chair') startWalkToActivity('eating_table', near.uid);
     else if (near.id === 'dining_table') startWalkToActivity('eating_table');
+    else if (near.id === 'coffee_table') startWalkToActivity('sitting_sofa');
+    else if (near.id === 'patio_table') startWalkToActivity('sitting_lounge');
     else if (near.id === 'kitchen_set') {
       if (near.subZone === 'sink') startWalkToActivity('washing_dishes', near.uid);
       else startWalkToActivity('cooking', near.uid);
@@ -1216,8 +1604,10 @@ export function BedroomGameView({
     else if (near.id === 'fridge') triggerEmoteAction('waving', t('Opened Fridge', 'Membuka Kulkas'));
     else if (near.id === 'water_dispenser') triggerEmoteAction('waving', t('Getting Water', 'Mengambil Air Minum'));
     else if (near.id === 'glass' || near.id === 'pitcher') triggerEmoteAction('waving', t('Pouring Water', 'Menuang Air Minum'));
-    else if (near.id === 'plant' || near.id === 'kitchen_plant') triggerEmoteAction('waving', t('Caring for plant', 'Merawat Tanaman'));
-    else if (near.id === 'wardrobe') triggerEmoteAction('stretching', t('Checking outfit', 'Melihat Pakaian di Lemari'));
+    else if (near.id === 'plant' || near.id === 'kitchen_plant' || near.id === 'flower_pot_table' || near.id === 'balcony_planter') {
+      simRef.current.mood = Math.min(100, simRef.current.mood + 3);
+      triggerEmoteAction('waving', t('Caring for plant', 'Merawat Tanaman'));
+    } else if (near.id === 'wardrobe') triggerEmoteAction('stretching', t('Checking outfit', 'Melihat Pakaian di Lemari'));
     else triggerEmoteAction('waving', t('Waving', 'Melambai'));
   };
 
@@ -1225,7 +1615,8 @@ export function BedroomGameView({
     const room = stateRef.current.activeRoom;
     const meta = DECOR_LIBRARY[itemId];
     const items = getActiveItems(room);
-    const uid = `${room === 'kitchen' ? 'kt' : 'br'}_${itemId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    const prefix = room.slice(0, 2);
+    const uid = `${prefix}_${itemId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 
     const countSame = items.filter((i) => i.id === itemId).length;
     const staggerX = ((countSame % 4) - 1.5) * 0.28;
@@ -1235,20 +1626,34 @@ export function BedroomGameView({
     let z = 0.25;
 
     if (meta.surface === 'wall') {
-      const winX = room === 'kitchen' ? stateRef.current.kitchenWindowX : stateRef.current.bedroomWindowX;
+      const winX =
+        room === 'kitchen'
+          ? stateRef.current.kitchenWindowX
+          : room === 'livingroom'
+            ? stateRef.current.livingWindowX
+            : room === 'bathroom'
+              ? stateRef.current.bathroomWindowX
+              : stateRef.current.bedroomWindowX;
       x = winX > 0 ? -2.2 + staggerX * 0.5 : 2.2 + staggerX * 0.5;
       x = Number(THREE.MathUtils.clamp(x, ROOM_BOUNDS.minX + meta.halfW, ROOM_BOUNDS.maxX - meta.halfW).toFixed(3));
-      y = 1.92;
-      z = ROOM_BOUNDS.wallZ + 0.04;
+      y = room === 'balcony' ? 0.72 : 1.92;
+      z = ROOM_BOUNDS.wallZ + (room === 'balcony' ? 0.08 : 0.04);
     } else if (meta.surface === 'tabletop') {
+      const preferredOrder: DecorItemId[] =
+        itemId === 'tv'
+          ? ['tv_cabinet', 'desk', 'coffee_table', 'dining_table', 'kitchen_set', 'patio_table']
+          : itemId === 'flower_pot_table'
+            ? ['coffee_table', 'patio_table', 'dining_table', 'tv_cabinet', 'desk', 'kitchen_set']
+            : ['dining_table', 'desk', 'coffee_table', 'patio_table', 'tv_cabinet', 'kitchen_set'];
       const surf =
-        findClosestItem(items, ['dining_table', 'desk', 'kitchen_set'], simRef.current.charX, simRef.current.charZ)?.item ??
-        items.find((i) => i.id === 'dining_table' || i.id === 'desk' || i.id === 'kitchen_set');
+        (itemId === 'tv' ? items.find((i) => i.id === 'tv_cabinet') : undefined) ??
+        findClosestItem(items, preferredOrder, simRef.current.charX, simRef.current.charZ)?.item ??
+        items.find((i) => preferredOrder.includes(i.id));
       if (surf) {
         const sm = DECOR_LIBRARY[surf.id];
         x = Number(
           THREE.MathUtils.clamp(
-            surf.x + staggerX * 0.7,
+            surf.x + (itemId === 'tv' ? 0 : staggerX * 0.7),
             surf.x - sm.halfW + 0.14,
             surf.x + sm.halfW - 0.14,
           ).toFixed(3),
@@ -1272,7 +1677,7 @@ export function BedroomGameView({
       );
       z = Number(
         THREE.MathUtils.clamp(
-          itemId === 'kitchen_set' ? -0.94 : 0.15 + (countSame % 3) * 0.18,
+          itemId === 'kitchen_set' ? -0.94 : itemId === 'balcony_planter' ? -1.02 : 0.15 + (countSame % 3) * 0.18,
           ROOM_BOUNDS.minZ + meta.halfD * 0.6,
           ROOM_BOUNDS.maxZ - meta.halfD * 0.6,
         ).toFixed(3),
@@ -1288,10 +1693,9 @@ export function BedroomGameView({
     setSelectedUid(uid);
     playSoftClick(stateRef.current.soundEnabled);
     showToast(
-      t(
-        `Added ${getDecorLabel(itemId)} to ${room === 'kitchen' ? 'Kitchen' : 'Bedroom'}`,
-        `Menambahkan ${getDecorLabel(itemId)} ke ${room === 'kitchen' ? 'Dapur' : 'Kamar Tidur'}`,
-      ),
+      langRef.current === 'id'
+        ? `Menambahkan ${getDecorLabel(itemId)} ke ${getRoomLabel(room)}`
+        : `Added ${getDecorLabel(itemId)} to ${getRoomLabel(room)}`,
     );
   };
 
@@ -1338,7 +1742,8 @@ export function BedroomGameView({
     setCarriedItem(null);
     setSelectedUid(null);
 
-    if (stateRef.current.activeRoom === 'kitchen') {
+    const room = stateRef.current.activeRoom;
+    if (room === 'kitchen') {
       setKitchenItems(createDefaultKitchenItems());
       setKitchenWindowX(-1.55);
       setKitchenLayout('stove_left');
@@ -1346,6 +1751,25 @@ export function BedroomGameView({
       simRef.current.charX = 0.25;
       simRef.current.charZ = 0.45;
       showToast(t('Kitchen layout reset', 'Tata letak dapur dikembalikan'));
+    } else if (room === 'livingroom') {
+      setLivingItems(createDefaultLivingRoomItems());
+      setLivingWindowX(-0.15);
+      setTvOn(true);
+      simRef.current.charX = 0.05;
+      simRef.current.charZ = 0.52;
+      showToast(t('Living room layout reset', 'Tata letak ruang tamu dikembalikan'));
+    } else if (room === 'bathroom') {
+      setBathroomItems(createDefaultBathroomItems());
+      setBathroomWindowX(0.65);
+      setWashingActive(false);
+      simRef.current.charX = 0.0;
+      simRef.current.charZ = 0.52;
+      showToast(t('Bathroom layout reset', 'Tata letak kamar mandi dikembalikan'));
+    } else if (room === 'balcony') {
+      setBalconyItems(createDefaultBalconyItems());
+      simRef.current.charX = 0.0;
+      simRef.current.charZ = 0.58;
+      showToast(t('Balcony layout reset', 'Tata letak balkon dikembalikan'));
     } else {
       setBedroomItems(createDefaultBedroomItems());
       setBedroomWindowX(-0.05);
@@ -1450,7 +1874,7 @@ export function BedroomGameView({
       }
 
       if (code === 'Tab') {
-        act.switchRoom(stateRef.current.activeRoom === 'bedroom' ? 'kitchen' : 'bedroom');
+        act.switchRoom(getNextRoomInList(stateRef.current.activeRoom));
         return;
       }
       if (code === 'KeyH') {
@@ -1602,6 +2026,48 @@ export function BedroomGameView({
   }, [kitchenItems, carriedItem, kitchenLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
 
   useEffect(() => {
+    livingRef.current?.itemManager.sync(
+      livingItems,
+      carriedItem?.room === 'livingroom' ? carriedItem.uid : null,
+      {
+        lampOn: livingLightOn || lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [livingItems, carriedItem, livingLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
+
+  useEffect(() => {
+    bathroomRef.current?.itemManager.sync(
+      bathroomItems,
+      carriedItem?.room === 'bathroom' ? carriedItem.uid : null,
+      {
+        lampOn: bathroomLightOn || lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [bathroomItems, carriedItem, bathroomLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
+
+  useEffect(() => {
+    balconyRef.current?.itemManager.sync(
+      balconyItems,
+      carriedItem?.room === 'balcony' ? carriedItem.uid : null,
+      {
+        lampOn: balconyLightOn || lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [balconyItems, carriedItem, balconyLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
+
+  useEffect(() => {
     bedroomRef.current?.setWindowX(bedroomWindowX);
   }, [bedroomWindowX]);
 
@@ -1610,13 +2076,27 @@ export function BedroomGameView({
   }, [kitchenWindowX]);
 
   useEffect(() => {
+    livingRef.current?.setWindowX(livingWindowX);
+  }, [livingWindowX]);
+
+  useEffect(() => {
+    bathroomRef.current?.setWindowX(bathroomWindowX);
+  }, [bathroomWindowX]);
+
+  useEffect(() => {
     bedroomRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
     kitchenRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
+    livingRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
+    bathroomRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
+    balconyRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
   }, [kitchenLayout]);
 
   useEffect(() => {
     bedroomRef.current?.itemManager.setPlateContentAll(plateContent);
     kitchenRef.current?.itemManager.setPlateContentAll(plateContent);
+    livingRef.current?.itemManager.setPlateContentAll(plateContent);
+    bathroomRef.current?.itemManager.setPlateContentAll(plateContent);
+    balconyRef.current?.itemManager.setPlateContentAll(plateContent);
   }, [plateContent]);
 
   useEffect(() => {
@@ -1628,8 +2108,23 @@ export function BedroomGameView({
   }, [kitchenLightOn]);
 
   useEffect(() => {
+    livingRef.current?.setLightState(livingLightOn);
+  }, [livingLightOn]);
+
+  useEffect(() => {
+    bathroomRef.current?.setLightState(bathroomLightOn);
+  }, [bathroomLightOn]);
+
+  useEffect(() => {
+    balconyRef.current?.setLightState(balconyLightOn);
+  }, [balconyLightOn]);
+
+  useEffect(() => {
     bedroomRef.current?.itemManager.setPaintingArtAll(paintingArt);
     kitchenRef.current?.itemManager.setPaintingArtAll(paintingArt);
+    livingRef.current?.itemManager.setPaintingArtAll(paintingArt);
+    bathroomRef.current?.itemManager.setPaintingArtAll(paintingArt);
+    balconyRef.current?.itemManager.setPaintingArtAll(paintingArt);
   }, [paintingArt]);
 
   // Mount Three.js Scene holding BOTH Bedroom & Kitchen sharing 1 DecorLibraryContext
@@ -1707,11 +2202,31 @@ export function BedroomGameView({
     const decorCtx = createDecorLibraryContext(maxAniso);
     const bedroom = buildBedroomScene(maxAniso, decorCtx);
     const kitchen = buildKitchenScene(maxAniso, decorCtx);
+    const livingroom = buildLivingRoomScene(maxAniso, decorCtx);
+    const bathroom = buildBathroomScene(maxAniso, decorCtx);
+    const balcony = buildBalconyScene(maxAniso, decorCtx);
     bedroomRef.current = bedroom;
     kitchenRef.current = kitchen;
-    scene.add(bedroom.roomGroup, kitchen.roomGroup);
+    livingRef.current = livingroom;
+    bathroomRef.current = bathroom;
+    balconyRef.current = balcony;
+    scene.add(
+      bedroom.roomGroup,
+      kitchen.roomGroup,
+      livingroom.roomGroup,
+      bathroom.roomGroup,
+      balcony.roomGroup,
+    );
 
-    // Apply initial states cleanly to both unified rooms
+    const getSceneAssets = (room: RoomId) => {
+      if (room === 'kitchen') return kitchen;
+      if (room === 'livingroom') return livingroom;
+      if (room === 'bathroom') return bathroom;
+      if (room === 'balcony') return balcony;
+      return bedroom;
+    };
+
+    // Apply initial states cleanly to all 5 unified rooms
     const curState = stateRef.current;
     bedroom.setWindowX(curState.bedroomWindowX);
     bedroom.itemManager.sync(curState.bedroomItems, curState.carriedItem?.room === 'bedroom' ? curState.carriedItem.uid : null, {
@@ -1734,8 +2249,43 @@ export function BedroomGameView({
     kitchen.setLightState(curState.kitchenLightOn);
     kitchen.itemManager.updateClocksAll(simRef.current.timeHours);
 
+    livingroom.setWindowX(curState.livingWindowX);
+    livingroom.itemManager.sync(curState.livingItems, curState.carriedItem?.room === 'livingroom' ? curState.carriedItem.uid : null, {
+      lampOn: curState.livingLightOn || curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    livingroom.setLightState(curState.livingLightOn);
+    livingroom.itemManager.updateClocksAll(simRef.current.timeHours);
+
+    bathroom.setWindowX(curState.bathroomWindowX);
+    bathroom.itemManager.sync(curState.bathroomItems, curState.carriedItem?.room === 'bathroom' ? curState.carriedItem.uid : null, {
+      lampOn: curState.bathroomLightOn || curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    bathroom.setLightState(curState.bathroomLightOn);
+    bathroom.itemManager.updateClocksAll(simRef.current.timeHours);
+
+    balcony.itemManager.sync(curState.balconyItems, curState.carriedItem?.room === 'balcony' ? curState.carriedItem.uid : null, {
+      lampOn: curState.balconyLightOn || curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    balcony.setLightState(curState.balconyLightOn);
+    balcony.itemManager.updateClocksAll(simRef.current.timeHours);
+
     bedroom.roomGroup.visible = curState.activeRoom === 'bedroom';
     kitchen.roomGroup.visible = curState.activeRoom === 'kitchen';
+    livingroom.roomGroup.visible = curState.activeRoom === 'livingroom';
+    bathroom.roomGroup.visible = curState.activeRoom === 'bathroom';
+    balcony.roomGroup.visible = curState.activeRoom === 'balcony';
 
     // Character doll
     const charAnchor = new THREE.Group();
@@ -1851,9 +2401,10 @@ export function BedroomGameView({
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
 
-      const isKitchen = stateRef.current.activeRoom === 'kitchen';
-      const activeScene = isKitchen ? kitchen : bedroom;
-      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(activeScene.windowHitbox), false);
+      const curRoom = stateRef.current.activeRoom;
+      const activeScene = getSceneAssets(curRoom);
+      const winHitbox = 'windowHitbox' in activeScene ? activeScene.windowHitbox : undefined;
+      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(winHitbox), false);
       const hitUid = hits[0]?.object.userData.itemUid as string | undefined;
 
       if (stateRef.current.mode === 'decorate') {
@@ -1875,7 +2426,14 @@ export function BedroomGameView({
         if (hitUid === 'window') {
           const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -(ROOM_BOUNDS.wallZ + 0.02));
           raycaster.ray.intersectPlane(plane, tmpHit);
-          const curWinX = isKitchen ? stateRef.current.kitchenWindowX : stateRef.current.bedroomWindowX;
+          const curWinX =
+            curRoom === 'kitchen'
+              ? stateRef.current.kitchenWindowX
+              : curRoom === 'livingroom'
+                ? stateRef.current.livingWindowX
+                : curRoom === 'bathroom'
+                  ? stateRef.current.bathroomWindowX
+                  : stateRef.current.bedroomWindowX;
           dragRef.current = {
             targetUid: 'window',
             plane,
@@ -1983,8 +2541,7 @@ export function BedroomGameView({
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
       const room = stateRef.current.activeRoom;
-      const isKitchen = room === 'kitchen';
-      const activeScene = isKitchen ? kitchen : bedroom;
+      const activeScene = getSceneAssets(room);
       const drag = dragRef.current;
 
       if (drag && stateRef.current.mode === 'decorate') {
@@ -1994,9 +2551,17 @@ export function BedroomGameView({
         const rawZ = tmpHit.z + drag.offset.z;
 
         if (drag.targetUid === 'window') {
-          if (isKitchen) {
+          if (room === 'kitchen') {
             setKitchenWindowX(
               Number(THREE.MathUtils.clamp(rawX, ROOM_BOUNDS.kitchenWindowMinX, ROOM_BOUNDS.kitchenWindowMaxX).toFixed(2)),
+            );
+          } else if (room === 'livingroom') {
+            setLivingWindowX(
+              Number(THREE.MathUtils.clamp(rawX, ROOM_BOUNDS.livingWindowMinX, ROOM_BOUNDS.livingWindowMaxX).toFixed(2)),
+            );
+          } else if (room === 'bathroom') {
+            setBathroomWindowX(
+              Number(THREE.MathUtils.clamp(rawX, ROOM_BOUNDS.bathroomWindowMinX, ROOM_BOUNDS.bathroomWindowMaxX).toFixed(2)),
             );
           } else {
             setBedroomWindowX(
@@ -2063,7 +2628,8 @@ export function BedroomGameView({
         return;
       }
 
-      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(activeScene.windowHitbox), false);
+      const winHitbox = 'windowHitbox' in activeScene ? activeScene.windowHitbox : undefined;
+      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(winHitbox), false);
       if (hits.length > 0) {
         const hid = hits[0].object.userData.itemUid as string | undefined;
         if (stateRef.current.mode === 'decorate') {
@@ -2104,9 +2670,9 @@ export function BedroomGameView({
 
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
-      const isKitchen = stateRef.current.activeRoom === 'kitchen';
-      const activeScene = isKitchen ? kitchen : bedroom;
-      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(activeScene.windowHitbox), false);
+      const activeScene = getSceneAssets(stateRef.current.activeRoom);
+      const winHitbox = 'windowHitbox' in activeScene ? activeScene.windowHitbox : undefined;
+      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(winHitbox), false);
 
       if (hits.length > 0) {
         const hitUid = hits[0].object.userData.itemUid as string | undefined;
@@ -2136,6 +2702,32 @@ export function BedroomGameView({
         } else if (hitId === 'dining_table' && clickedItem) {
           const nearChair = findClosestItem(items, 'dining_chair', clickedItem.x, clickedItem.z, 3.0);
           startWalkToActivity('eating_table', nearChair?.item.uid);
+        } else if (hitId === 'sofa') {
+          startWalkToActivity('sitting_sofa', hitUid);
+        } else if (hitId === 'coffee_table' && clickedItem) {
+          const nearSofa = findClosestItem(items, 'sofa', clickedItem.x, clickedItem.z, 3.0);
+          startWalkToActivity('sitting_sofa', nearSofa?.item.uid);
+        } else if (hitId === 'tv' || hitId === 'tv_cabinet') {
+          toggleTvPower();
+        } else if (hitId === 'lounge_chair') {
+          startWalkToActivity('sitting_lounge', hitUid);
+        } else if (hitId === 'patio_table' && clickedItem) {
+          const nearLc = findClosestItem(items, 'lounge_chair', clickedItem.x, clickedItem.z, 3.0);
+          startWalkToActivity('sitting_lounge', nearLc?.item.uid);
+        } else if (hitId === 'toilet') {
+          startWalkToActivity('using_toilet', hitUid);
+        } else if (hitId === 'bathroom_sink') {
+          startWalkToActivity('washing_hands', hitUid);
+        } else if (hitId === 'bathtub') {
+          startWalkToActivity('taking_bath', hitUid);
+        } else if (hitId === 'shower_unit') {
+          startWalkToActivity('taking_shower', hitUid);
+        } else if (hitId === 'washing_machine') {
+          toggleWasher();
+        } else if (hitId === 'bath_rack') {
+          triggerEmoteAction('waving', langRef.current === 'id' ? 'Mengambil sabun & handuk' : 'Taking soap & towel');
+        } else if (hitId === 'flower_pot_table' || hitId === 'balcony_planter' || hitId === 'plant' || hitId === 'kitchen_plant') {
+          triggerEmoteAction('waving', langRef.current === 'id' ? 'Merawat Tanaman' : 'Caring for plant');
         } else if (hitId === 'lamp') {
           toggleLampOrLight();
         } else if (hitId === 'painting') {
@@ -2238,11 +2830,14 @@ export function BedroomGameView({
       }
 
       const sim = simRef.current;
-      const isKitchen = stateRef.current.activeRoom === 'kitchen';
-      const activeScene = isKitchen ? kitchen : bedroom;
+      const curRoom = stateRef.current.activeRoom;
+      const activeScene = getSceneAssets(curRoom);
       const roomItems = getActiveItems();
-      bedroom.roomGroup.visible = !isKitchen;
-      kitchen.roomGroup.visible = isKitchen;
+      bedroom.roomGroup.visible = curRoom === 'bedroom';
+      kitchen.roomGroup.visible = curRoom === 'kitchen';
+      livingroom.roomGroup.visible = curRoom === 'livingroom';
+      bathroom.roomGroup.visible = curRoom === 'bathroom';
+      balcony.roomGroup.visible = curRoom === 'balcony';
 
       if (!stateRef.current.menuOpen) {
         sim.elapsed += dt;
@@ -2258,6 +2853,15 @@ export function BedroomGameView({
         } else if (sim.activeAction === 'eating_table') {
           sim.energy = Math.min(100, sim.energy + dt * 7.2);
           sim.mood = Math.min(100, sim.mood + dt * 3.8);
+        } else if (sim.activeAction === 'taking_bath' || sim.activeAction === 'taking_shower') {
+          sim.energy = Math.min(100, sim.energy + dt * 4.5);
+          sim.mood = Math.min(100, sim.mood + dt * 4.2);
+        } else if (sim.activeAction === 'sitting_sofa' || sim.activeAction === 'sitting_lounge') {
+          sim.energy = Math.min(100, sim.energy + dt * 3.2);
+          sim.mood = Math.min(100, sim.mood + dt * 2.8);
+        } else if (sim.activeAction === 'washing_hands' || sim.activeAction === 'using_toilet') {
+          sim.energy = Math.min(100, sim.energy + dt * 1.0);
+          sim.mood = Math.min(100, sim.mood + dt * 1.6);
         } else if (sim.activeAction === 'cooking') {
           sim.energy = Math.max(8, sim.energy - dt * 1.1);
           sim.mood = Math.min(100, sim.mood + dt * 2.8);
@@ -2403,7 +3007,7 @@ export function BedroomGameView({
             }
             continue;
           }
-          if (item.id === 'desk' || item.id === 'wall_clock') continue;
+          if (item.id === 'desk' || item.id === 'wall_clock' || item.id === 'rug') continue;
           const d = Math.hypot(item.x - sim.charX, item.z - sim.charZ);
           if (d < bestDist) {
             bestDist = d;
@@ -2459,6 +3063,22 @@ export function BedroomGameView({
       const activeKitchenSet =
         (activeSitItem?.id === 'kitchen_set' ? activeSitItem : undefined) ??
         roomItems.find((i) => i.id === 'kitchen_set');
+      const activeSofa = (activeSitItem?.id === 'sofa' ? activeSitItem : undefined) ?? roomItems.find((i) => i.id === 'sofa');
+      const activeLounge =
+        (activeSitItem?.id === 'lounge_chair' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'lounge_chair');
+      const activeToilet =
+        (activeSitItem?.id === 'toilet' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'toilet');
+      const activeSink =
+        (activeSitItem?.id === 'bathroom_sink' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'bathroom_sink');
+      const activeBathtub =
+        (activeSitItem?.id === 'bathtub' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'bathtub');
+      const activeShower =
+        (activeSitItem?.id === 'shower_unit' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'shower_unit');
 
       if (act === 'sleeping_bed' && activeBed) {
         const posXZ = localToWorldXZ(activeBed, -0.06, 0.0);
@@ -2480,6 +3100,65 @@ export function BedroomGameView({
         rig.root.position.set(0, 0, 0);
         rig.root.rotation.set(0, 0, 0);
         updateRigAnimation(rig, 'pose_relaxed_sit', sim.elapsed, dt, 11);
+      } else if (act === 'sitting_sofa' && activeSofa) {
+        const posXZ = localToWorldXZ(activeSofa, 0.0, 0.12);
+        charAnchor.position.set(posXZ.x, 0.02, posXZ.z);
+        charAnchor.rotation.set(0, activeSofa.rotY, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        updateRigAnimation(rig, 'pose_relaxed_sit', sim.elapsed, dt, 11);
+      } else if (act === 'sitting_lounge' && activeLounge) {
+        const posXZ = localToWorldXZ(activeLounge, 0.0, 0.08);
+        charAnchor.position.set(posXZ.x, -0.02, posXZ.z);
+        charAnchor.rotation.set(0, activeLounge.rotY, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        updateRigAnimation(rig, 'pose_relaxed_sit', sim.elapsed, dt, 11);
+        rig.chest.rotation.x = -0.24;
+        rig.head.rotation.x = 0.08;
+      } else if (act === 'using_toilet' && activeToilet) {
+        const posXZ = localToWorldXZ(activeToilet, 0.0, 0.08);
+        charAnchor.position.set(posXZ.x, 0.0, posXZ.z);
+        charAnchor.rotation.set(0, activeToilet.rotY, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        updateRigAnimation(rig, 'sitting', sim.elapsed, dt, 11);
+      } else if (act === 'washing_hands' && activeSink) {
+        const posXZ = localToWorldXZ(activeSink, 0.0, 0.54);
+        charAnchor.position.set(posXZ.x, 0, posXZ.z);
+        charAnchor.rotation.set(0, activeSink.rotY + Math.PI, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        updateRigAnimation(rig, 'idle', sim.elapsed, dt, 11);
+        const scrub = Math.sin(sim.elapsed * 7.4);
+        rig.rightUpperArm.rotation.set(-0.82, -0.18 + scrub * 0.14, -0.14);
+        rig.rightLowerArm.rotation.set(-0.62 + scrub * 0.14, 0, 0);
+        rig.leftUpperArm.rotation.set(-0.82, 0.18 - scrub * 0.14, 0.14);
+        rig.leftLowerArm.rotation.set(-0.62 - scrub * 0.14, 0, 0);
+        rig.head.rotation.x = 0.24;
+      } else if (act === 'taking_bath' && activeBathtub) {
+        const posXZ = localToWorldXZ(activeBathtub, -0.08, 0.02);
+        charAnchor.position.set(posXZ.x, 0.12, posXZ.z);
+        charAnchor.rotation.set(0, activeBathtub.rotY + Math.PI / 2, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        updateRigAnimation(rig, 'pose_relaxed_sit', sim.elapsed, dt, 11);
+        rig.chest.rotation.x = -0.22;
+        rig.leftUpperArm.rotation.set(-0.35, 0.18, 0.28);
+        rig.rightUpperArm.rotation.set(-0.35, -0.18, -0.28);
+      } else if (act === 'taking_shower' && activeShower) {
+        const posXZ = localToWorldXZ(activeShower, 0.06, 0.04);
+        charAnchor.position.set(posXZ.x, 0.06, posXZ.z);
+        charAnchor.rotation.set(0, activeShower.rotY, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        updateRigAnimation(rig, 'idle', sim.elapsed, dt, 11);
+        const wash = Math.sin(sim.elapsed * 5.2);
+        rig.rightUpperArm.rotation.set(-1.35 + wash * 0.15, -0.25, -0.35);
+        rig.rightLowerArm.rotation.set(-1.05 + wash * 0.2, 0, 0);
+        rig.leftUpperArm.rotation.set(-0.55 - wash * 0.12, 0.16, 0.24);
+        rig.leftLowerArm.rotation.set(-0.55, 0, 0);
+        rig.head.rotation.x = -0.12;
       } else if ((act === 'sitting_chair' || act === 'using_pc') && activeChair) {
         const posXZ = localToWorldXZ(activeChair, 0, 0.05);
         charAnchor.position.set(posXZ.x, 0, posXZ.z);
@@ -2559,10 +3238,10 @@ export function BedroomGameView({
       // Sync carried object in front of doll's hands
       const ci = sim.carriedItem;
       if (ci) {
-        const carriedScene = ci.room === 'kitchen' ? kitchen : bedroom;
+        const carriedScene = getSceneAssets(ci.room);
         const carriedGrp = carriedScene.itemManager.getGroup(ci.uid);
         if (carriedGrp) {
-          const isTallPlant = ci.id === 'plant' || ci.id === 'kitchen_plant';
+          const isTallPlant = ci.id === 'plant' || ci.id === 'kitchen_plant' || ci.id === 'balcony_planter';
           const forwardDist = isTallPlant ? 0.34 : 0.30;
           const itemOffsetY = isTallPlant ? -0.14 : ci.id === 'lamp' ? -0.05 : 0.0;
           const baseCarryY =
@@ -2642,7 +3321,16 @@ export function BedroomGameView({
         -0.35,
       );
 
-      const activeLightOn = isKitchen ? stateRef.current.kitchenLightOn : stateRef.current.lampOn;
+      const activeLightOn =
+        curRoom === 'kitchen'
+          ? stateRef.current.kitchenLightOn
+          : curRoom === 'livingroom'
+            ? stateRef.current.livingLightOn
+            : curRoom === 'bathroom'
+              ? stateRef.current.bathroomLightOn
+              : curRoom === 'balcony'
+                ? stateRef.current.balconyLightOn
+                : stateRef.current.lampOn;
       activeScene.setWindowDayNight(h, camera.position.x);
       activeScene.itemManager.updateClocksAll(h);
       activeScene.itemManager.updateScreensAll(nightFactor, act === 'using_pc', sim.elapsed);
@@ -2650,6 +3338,11 @@ export function BedroomGameView({
         isCooking: act === 'cooking',
         isWashing: act === 'washing_dishes',
         lightOn: activeLightOn,
+        tvOn: stateRef.current.tvOn,
+        washingActive: stateRef.current.washingActive,
+        isWashingHands: act === 'washing_hands',
+        isTakingBath: act === 'taking_bath',
+        isTakingShower: act === 'taking_shower',
       });
 
       sunLight.intensity = THREE.MathUtils.lerp(1.48, 0.24, nightFactor);
@@ -2666,6 +3359,9 @@ export function BedroomGameView({
       const selectedItemObj = selUid && selUid !== 'window' ? roomItems.find((i) => i.uid === selUid) : undefined;
       bedroom.selectionRing.visible = false;
       kitchen.selectionRing.visible = false;
+      livingroom.selectionRing.visible = false;
+      bathroom.selectionRing.visible = false;
+      balcony.selectionRing.visible = false;
       if (selectedItemObj) {
         const meta = DECOR_LIBRARY[selectedItemObj.id];
         if (meta.surface !== 'wall') {
@@ -2708,6 +3404,9 @@ export function BedroomGameView({
       });
       bedroom.dispose();
       kitchen.dispose();
+      livingroom.dispose();
+      bathroom.dispose();
+      balcony.dispose();
       decorCtx.dispose();
       mats.dispose();
       disposeGroupGeometries(rig.root);
@@ -2716,7 +3415,16 @@ export function BedroomGameView({
     };
   }, [characterConfig]);
 
-  const activeItemsList = activeRoom === 'kitchen' ? kitchenItems : bedroomItems;
+  const activeItemsList =
+    activeRoom === 'kitchen'
+      ? kitchenItems
+      : activeRoom === 'livingroom'
+        ? livingItems
+        : activeRoom === 'bathroom'
+          ? bathroomItems
+          : activeRoom === 'balcony'
+            ? balconyItems
+            : bedroomItems;
   const selectedItemObj =
     selectedUid && selectedUid !== 'window' ? activeItemsList.find((i) => i.uid === selectedUid) : undefined;
   const selectedRotatable = selectedItemObj ? DECOR_LIBRARY[selectedItemObj.id].rotatable : false;
@@ -2726,12 +3434,51 @@ export function BedroomGameView({
   const roomHasChair = activeItemsList.some((i) => i.id === 'chair');
   const roomHasPc = activeItemsList.some((i) => i.id === 'pc');
   const roomHasDiningChair = activeItemsList.some((i) => i.id === 'dining_chair');
+  const roomHasSofa = activeItemsList.some((i) => i.id === 'sofa');
+  const roomHasTv = activeItemsList.some((i) => i.id === 'tv');
+  const roomHasLounge = activeItemsList.some((i) => i.id === 'lounge_chair');
+  const roomHasShower = activeItemsList.some((i) => i.id === 'shower_unit');
+  const roomHasBathtub = activeItemsList.some((i) => i.id === 'bathtub');
+  const roomHasBathSink = activeItemsList.some((i) => i.id === 'bathroom_sink');
+  const roomHasToilet = activeItemsList.some((i) => i.id === 'toilet');
+  const roomHasWasher = activeItemsList.some((i) => i.id === 'washing_machine');
   const roomHasPainting = activeItemsList.some((i) => i.id === 'painting');
 
   const isNight = timeHours >= 19 || timeHours < 5.5;
-  const activeWindowX = activeRoom === 'kitchen' ? kitchenWindowX : bedroomWindowX;
-  const activeWinMin = activeRoom === 'kitchen' ? ROOM_BOUNDS.kitchenWindowMinX : ROOM_BOUNDS.bedroomWindowMinX;
-  const activeWinMax = activeRoom === 'kitchen' ? ROOM_BOUNDS.kitchenWindowMaxX : ROOM_BOUNDS.bedroomWindowMaxX;
+  const activeLightState =
+    activeRoom === 'kitchen'
+      ? kitchenLightOn
+      : activeRoom === 'livingroom'
+        ? livingLightOn
+        : activeRoom === 'bathroom'
+          ? bathroomLightOn
+          : activeRoom === 'balcony'
+            ? balconyLightOn
+            : lampOn;
+  const activeWindowX =
+    activeRoom === 'kitchen'
+      ? kitchenWindowX
+      : activeRoom === 'livingroom'
+        ? livingWindowX
+        : activeRoom === 'bathroom'
+          ? bathroomWindowX
+          : bedroomWindowX;
+  const activeWinMin =
+    activeRoom === 'kitchen'
+      ? ROOM_BOUNDS.kitchenWindowMinX
+      : activeRoom === 'livingroom'
+        ? ROOM_BOUNDS.livingWindowMinX
+        : activeRoom === 'bathroom'
+          ? ROOM_BOUNDS.bathroomWindowMinX
+          : ROOM_BOUNDS.bedroomWindowMinX;
+  const activeWinMax =
+    activeRoom === 'kitchen'
+      ? ROOM_BOUNDS.kitchenWindowMaxX
+      : activeRoom === 'livingroom'
+        ? ROOM_BOUNDS.livingWindowMaxX
+        : activeRoom === 'bathroom'
+          ? ROOM_BOUNDS.bathroomWindowMaxX
+          : ROOM_BOUNDS.bedroomWindowMaxX;
 
   const filteredCatalog = DECOR_ORDER.filter(
     (id) => libraryFilter === 'all' || DECOR_LIBRARY[id].category === libraryFilter,
@@ -2741,9 +3488,20 @@ export function BedroomGameView({
     if (activity === 'sitting_bed') return t('Sleep on Bed', 'Tidur di Kasur');
     if (activity === 'sleeping_bed') return t('Wake Up', 'Bangun dari Kasur');
     if (activity === 'sitting_chair') return t('Use Laptop', 'Pakai Laptop');
-    if (activity === 'using_pc' || activity === 'eating_table') return t('Stand Up', 'Berdiri');
+    if (
+      activity === 'using_pc' ||
+      activity === 'eating_table' ||
+      activity === 'sitting_sofa' ||
+      activity === 'sitting_lounge' ||
+      activity === 'using_toilet'
+    ) {
+      return t('Stand Up', 'Berdiri');
+    }
     if (activity === 'cooking') return t('Stop Cooking', 'Selesai Masak');
     if (activity === 'washing_dishes') return t('Stop Washing', 'Selesai Cuci');
+    if (activity === 'washing_hands') return t('Stop Washing Hands', 'Selesai Cuci Tangan');
+    if (activity === 'taking_bath') return t('Step Out of Tub', 'Keluar dari Bak');
+    if (activity === 'taking_shower') return t('Turn Off Shower', 'Selesai Mandi');
 
     if (nearbyItem?.id === 'kitchen_set') {
       return nearbyItem.subZone === 'sink' ? t('Wash Dishes', 'Cuci Piring') : t('Cook at Stove', 'Masak di Kompor');
@@ -2759,13 +3517,29 @@ export function BedroomGameView({
     if (nearbyItem?.id === 'water_dispenser') return t('Get Drinking Water', 'Ambil Air Minum');
     if (nearbyItem?.id === 'glass' || nearbyItem?.id === 'pitcher') return t('Pour Water', 'Tuang Air');
     if (nearbyItem?.id === 'dining_chair' || nearbyItem?.id === 'dining_table') return t('Sit & Eat', 'Duduk & Makan');
+    if (nearbyItem?.id === 'sofa' || nearbyItem?.id === 'coffee_table') return t('Sit on Sofa', 'Duduk di Sofa');
+    if (nearbyItem?.id === 'tv' || nearbyItem?.id === 'tv_cabinet') return tvOn ? t('Turn Off TV', 'Matikan TV') : t('Turn On TV', 'Nyalakan TV');
+    if (nearbyItem?.id === 'lounge_chair' || nearbyItem?.id === 'patio_table') return t('Relax on Lounge Chair', 'Santai di Kursi Balkon');
+    if (nearbyItem?.id === 'toilet') return t('Sit on Toilet', 'Pakai Toilet');
+    if (nearbyItem?.id === 'bathroom_sink') return t('Wash Hands', 'Cuci Tangan');
+    if (nearbyItem?.id === 'bathtub') return t('Soak in Bathtub', 'Berendam');
+    if (nearbyItem?.id === 'shower_unit') return t('Take a Shower', 'Mandi Shower');
+    if (nearbyItem?.id === 'washing_machine') return washingActive ? t('Stop Washer', 'Matikan Mesin Cuci') : t('Start Washer', 'Nyalakan Mesin Cuci');
+    if (nearbyItem?.id === 'bath_rack') return t('Grab Soap & Towel', 'Ambil Sabun & Handuk');
     if (nearbyItem?.id === 'bed') return t('Sit on Bed Edge', 'Duduk di Tepi Kasur');
     if (nearbyItem?.id === 'chair') return t('Sit on Chair', 'Duduk di Kursi');
     if (nearbyItem?.id === 'pc') return t('Use Laptop', 'Pakai Laptop');
     if (nearbyItem?.id === 'lamp') return lampOn ? t('Turn Off Lamp', 'Matikan Lampu') : t('Turn On Lamp', 'Nyalakan Lampu');
     if (nearbyItem?.id === 'painting') return t('Swap Painting', 'Ganti Lukisan');
     if (nearbyItem?.id === 'alarm_clock') return t('Toggle Day / Night', 'Ganti Siang / Malam');
-    if (nearbyItem?.id === 'plant' || nearbyItem?.id === 'kitchen_plant') return t('Tend Plant', 'Rawat Tanaman');
+    if (
+      nearbyItem?.id === 'plant' ||
+      nearbyItem?.id === 'kitchen_plant' ||
+      nearbyItem?.id === 'flower_pot_table' ||
+      nearbyItem?.id === 'balcony_planter'
+    ) {
+      return t('Tend Plant', 'Rawat Tanaman');
+    }
     if (nearbyItem?.id === 'wardrobe') return t('Check Wardrobe', 'Lihat Lemari');
     return t('Interact', 'Interaksi');
   };
@@ -3001,13 +3775,16 @@ export function BedroomGameView({
             </button>
           </div>
 
-          <div className="flex items-center gap-1 mb-2">
+          <div className="flex items-center gap-1 mb-2 flex-wrap">
             {(
               [
-                { id: 'all', labelId: 'Semua (19)', labelEn: 'All (19)' },
+                { id: 'all', labelId: `Semua (${DECOR_ORDER.length})`, labelEn: `All (${DECOR_ORDER.length})` },
                 { id: 'bedroom', labelId: 'Kamar Tidur', labelEn: 'Bedroom' },
+                { id: 'livingroom', labelId: 'Ruang Tamu', labelEn: 'Living' },
                 { id: 'kitchen', labelId: 'Dapur', labelEn: 'Kitchen' },
-                { id: 'decor', labelId: 'Dekor & Meja', labelEn: 'Decor & Tabletop' },
+                { id: 'bathroom', labelId: 'Kamar Mandi', labelEn: 'Bath' },
+                { id: 'balcony', labelId: 'Balkon', labelEn: 'Balcony' },
+                { id: 'decor', labelId: 'Dekor', labelEn: 'Decor' },
               ] as const
             ).map((tab) => (
               <button
@@ -3056,7 +3833,7 @@ export function BedroomGameView({
       )}
 
       {/* Window Slider Helper when in Decorate mode & Window is selected */}
-      {mode === 'decorate' && !showLibraryPicker && selectedUid === 'window' && (
+      {mode === 'decorate' && !showLibraryPicker && selectedUid === 'window' && activeRoom !== 'balcony' && (
         <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141722]/38 border border-white/14 shadow-sm text-white text-[10px]">
           <span className="font-semibold text-[#f4be6c]">{t('Window', 'Jendela')}</span>
           <button
@@ -3075,6 +3852,8 @@ export function BedroomGameView({
             onChange={(e) => {
               const val = Number(e.target.value);
               if (activeRoom === 'kitchen') setKitchenWindowX(val);
+              else if (activeRoom === 'livingroom') setLivingWindowX(val);
+              else if (activeRoom === 'bathroom') setBathroomWindowX(val);
               else setBedroomWindowX(val);
             }}
             className="w-28 accent-[#f4be6c]"
@@ -3090,7 +3869,23 @@ export function BedroomGameView({
       )}
 
       {/* Contextual Proximity [E] & Carried Item Badge */}
-      {mode === 'play' && !menuOpen && (carriedItem || nearbyItem || activity === 'sitting_bed' || activity === 'sleeping_bed' || activity === 'sitting_chair' || activity === 'using_pc' || activity === 'cooking' || activity === 'washing_dishes' || activity === 'eating_table') && (
+      {mode === 'play' &&
+        !menuOpen &&
+        (carriedItem ||
+          nearbyItem ||
+          activity === 'sitting_bed' ||
+          activity === 'sleeping_bed' ||
+          activity === 'sitting_chair' ||
+          activity === 'using_pc' ||
+          activity === 'cooking' ||
+          activity === 'washing_dishes' ||
+          activity === 'eating_table' ||
+          activity === 'sitting_sofa' ||
+          activity === 'sitting_lounge' ||
+          activity === 'using_toilet' ||
+          activity === 'washing_hands' ||
+          activity === 'taking_bath' ||
+          activity === 'taking_shower') && (
         <div className="absolute bottom-[126px] lg:bottom-14 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5">
           {carriedItem && (
             <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#272236]/48 border border-[#f4be6c]/50 shadow-sm text-white text-[10px]">
@@ -3105,7 +3900,13 @@ export function BedroomGameView({
             activity === 'using_pc' ||
             activity === 'cooking' ||
             activity === 'washing_dishes' ||
-            activity === 'eating_table') && (
+            activity === 'eating_table' ||
+            activity === 'sitting_sofa' ||
+            activity === 'sitting_lounge' ||
+            activity === 'using_toilet' ||
+            activity === 'washing_hands' ||
+            activity === 'taking_bath' ||
+            activity === 'taking_shower') && (
             <button
               type="button"
               onClick={handleContextInteract}
@@ -3143,6 +3944,12 @@ export function BedroomGameView({
                   activity === 'sleeping_bed' ||
                   activity === 'using_pc' ||
                   activity === 'eating_table' ||
+                  activity === 'sitting_sofa' ||
+                  activity === 'sitting_lounge' ||
+                  activity === 'using_toilet' ||
+                  activity === 'washing_hands' ||
+                  activity === 'taking_bath' ||
+                  activity === 'taking_shower' ||
                   activity === 'sitting_floor' ||
                   activity === 'crouching' ||
                   activity === 'crouch_walking'
@@ -3158,6 +3965,12 @@ export function BedroomGameView({
                   activity === 'sleeping_bed' ||
                   activity === 'using_pc' ||
                   activity === 'eating_table' ||
+                  activity === 'sitting_sofa' ||
+                  activity === 'sitting_lounge' ||
+                  activity === 'using_toilet' ||
+                  activity === 'washing_hands' ||
+                  activity === 'taking_bath' ||
+                  activity === 'taking_shower' ||
                   activity === 'sitting_floor' ||
                   activity === 'crouching' ||
                   activity === 'crouch_walking'
@@ -3284,7 +4097,7 @@ export function BedroomGameView({
           </div>
           <div className="space-y-1">
             {[
-              ['Tab', t('Switch Bedroom / Kitchen', 'Ganti Kamar / Dapur')],
+              ['Tab', t('Switch Arena', 'Pindah Arena')],
               ['WASD / Panah', t('Walk around', 'Jalan keliling')],
               ['Shift + Gerak', t('Run faster', 'Berlari lebih cepat')],
               ['Space · C', t('Jump / Crouch', 'Melompat / Jongkok')],
@@ -3351,6 +4164,54 @@ export function BedroomGameView({
                       {t('Sleep', 'Tidur')}
                     </button>
                   </>
+                )}
+                {roomHasSofa && (
+                  <button type="button" onClick={() => startWalkToActivity('sitting_sofa')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_sofa' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Sofa className="w-3 h-3" />
+                    {t('Sofa', 'Sofa')}
+                  </button>
+                )}
+                {roomHasTv && (
+                  <button type="button" onClick={toggleTvPower} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${tvOn ? 'bg-[#69b8f5]/85 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Tv className="w-3 h-3" />
+                    TV
+                  </button>
+                )}
+                {roomHasLounge && (
+                  <button type="button" onClick={() => startWalkToActivity('sitting_lounge')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_lounge' ? 'bg-[#6ec89c]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Armchair className="w-3 h-3" />
+                    {t('Lounge', 'Santai')}
+                  </button>
+                )}
+                {roomHasShower && (
+                  <button type="button" onClick={() => startWalkToActivity('taking_shower')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'taking_shower' ? 'bg-[#69b8f5]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <ShowerHead className="w-3 h-3" />
+                    Shower
+                  </button>
+                )}
+                {roomHasBathtub && (
+                  <button type="button" onClick={() => startWalkToActivity('taking_bath')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'taking_bath' ? 'bg-[#69b8f5]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Bath className="w-3 h-3" />
+                    {t('Bath', 'Berendam')}
+                  </button>
+                )}
+                {roomHasBathSink && (
+                  <button type="button" onClick={() => startWalkToActivity('washing_hands')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'washing_hands' ? 'bg-[#69b8f5]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Droplets className="w-3 h-3" />
+                    {t('Sink', 'Wastapel')}
+                  </button>
+                )}
+                {roomHasToilet && (
+                  <button type="button" onClick={() => startWalkToActivity('using_toilet')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'using_toilet' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Armchair className="w-3 h-3" />
+                    Toilet
+                  </button>
+                )}
+                {roomHasWasher && (
+                  <button type="button" onClick={toggleWasher} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${washingActive ? 'bg-[#6ec89c]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <WashingMachine className="w-3 h-3" />
+                    {t('Washer', 'Cuci')}
+                  </button>
                 )}
                 {roomHasKitchenSet && (
                   <>
@@ -3424,11 +4285,11 @@ export function BedroomGameView({
                   type="button"
                   onClick={toggleLampOrLight}
                   className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                    (activeRoom === 'kitchen' ? kitchenLightOn : lampOn) ? 'bg-[#f5d27b]/22 text-[#ffe191]' : 'text-[#d5dbee] hover:bg-white/12'
+                    activeLightState ? 'bg-[#f5d27b]/22 text-[#ffe191]' : 'text-[#d5dbee] hover:bg-white/12'
                   }`}
                 >
-                  {activeRoom === 'kitchen' ? <Lightbulb className="w-3 h-3" /> : <LampDesk className="w-3 h-3" />}
-                  {(activeRoom === 'kitchen' ? kitchenLightOn : lampOn) ? t('On', 'Nyala') : t('Off', 'Mati')}
+                  {activeRoom === 'bedroom' ? <LampDesk className="w-3 h-3" /> : <Lightbulb className="w-3 h-3" />}
+                  {activeLightState ? t('On', 'Nyala') : t('Off', 'Mati')}
                 </button>
                 {roomHasPainting && (
                   <button type="button" onClick={cyclePainting} className="p-1 rounded text-[#d5dbee] hover:bg-white/12 shrink-0" title={t('Swap Painting (P)', 'Ganti Lukisan (P)')}>
@@ -3466,18 +4327,20 @@ export function BedroomGameView({
 
                 <div className="w-px h-3.5 bg-white/14 mx-0.5 shrink-0" />
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedUid('window');
-                    playSoftClick(soundEnabled);
-                  }}
-                  className={`px-2 py-0.5 rounded text-[9.5px] font-medium whitespace-nowrap shrink-0 ${
-                    selectedUid === 'window' ? 'bg-[#f59e0b]/90 text-[#1c1d26]' : 'text-[#ffe191] bg-white/8 hover:bg-white/16'
-                  }`}
-                >
-                  {t('Window', 'Jendela')}
-                </button>
+                {activeRoom !== 'balcony' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUid('window');
+                      playSoftClick(soundEnabled);
+                    }}
+                    className={`px-2 py-0.5 rounded text-[9.5px] font-medium whitespace-nowrap shrink-0 ${
+                      selectedUid === 'window' ? 'bg-[#f59e0b]/90 text-[#1c1d26]' : 'text-[#ffe191] bg-white/8 hover:bg-white/16'
+                    }`}
+                  >
+                    {t('Window', 'Jendela')}
+                  </button>
+                )}
 
                 {activeItemsList.map((item, idx) => {
                   const meta = DECOR_LIBRARY[item.id];
