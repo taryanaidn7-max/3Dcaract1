@@ -16,6 +16,7 @@ export interface BedroomSceneAssets {
   pickableHitboxes: THREE.Mesh[];
   floorHitbox: THREE.Mesh;
   wallHitbox: THREE.Mesh;
+  windowHitbox: THREE.Mesh;
   windowDayMesh: THREE.Mesh;
   windowNightMesh: THREE.Mesh;
   windowTintMesh: THREE.Mesh;
@@ -29,6 +30,8 @@ export interface BedroomSceneAssets {
   updateScreenGlow: (isNightFactor: number, isUsingPc: boolean, elapsed: number) => void;
   setPaintingArt: (art: PaintingArtId) => void;
   setLampState: (on: boolean) => void;
+  setWindowX: (x: number) => void;
+  getWindowX: () => number;
   setWindowDayNight: (hoursFloat: number, camX: number) => void;
   dispose: () => void;
 }
@@ -372,33 +375,38 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
   rug.receiveShadow = true;
   roomGroup.add(rug);
 
-  // Back wall built via THREE.Shape with real window hole cutout!
+  // Back wall built via THREE.Shape with dynamic movable window hole cutout!
   const winW = 2.48;
   const winH = 1.36;
-  const winCenterX = -0.05;
+  let currentWinX = -0.05;
   const winBottomY = 1.06;
-  const wallShape = new THREE.Shape();
-  wallShape.moveTo(-roomW / 2, 0);
-  wallShape.lineTo(roomW / 2, 0);
-  wallShape.lineTo(roomW / 2, wallH);
-  wallShape.lineTo(-roomW / 2, wallH);
-  wallShape.closePath();
 
-  const winHole = new THREE.Path();
-  winHole.moveTo(winCenterX - winW / 2, winBottomY);
-  winHole.lineTo(winCenterX + winW / 2, winBottomY);
-  winHole.lineTo(winCenterX + winW / 2, winBottomY + winH);
-  winHole.lineTo(winCenterX - winW / 2, winBottomY + winH);
-  winHole.closePath();
-  wallShape.holes.push(winHole);
+  const createBackWallGeo = (centerX: number) => {
+    const wallShape = new THREE.Shape();
+    wallShape.moveTo(-roomW / 2, 0);
+    wallShape.lineTo(roomW / 2, 0);
+    wallShape.lineTo(roomW / 2, wallH);
+    wallShape.lineTo(-roomW / 2, wallH);
+    wallShape.closePath();
 
-  const wallGeo = track(new THREE.ExtrudeGeometry(wallShape, { depth: 0.14, bevelEnabled: false }));
-  // Normalize UVs cleanly across wall width/height
-  const wPos = wallGeo.attributes.position;
-  const wUv = wallGeo.attributes.uv;
-  for (let i = 0; i < wPos.count; i++) {
-    wUv.setXY(i, (wPos.getX(i) + roomW / 2) / roomW, wPos.getY(i) / wallH);
-  }
+    const winHole = new THREE.Path();
+    winHole.moveTo(centerX - winW / 2, winBottomY);
+    winHole.lineTo(centerX + winW / 2, winBottomY);
+    winHole.lineTo(centerX + winW / 2, winBottomY + winH);
+    winHole.lineTo(centerX - winW / 2, winBottomY + winH);
+    winHole.closePath();
+    wallShape.holes.push(winHole);
+
+    const geo = new THREE.ExtrudeGeometry(wallShape, { depth: 0.14, bevelEnabled: false });
+    const wPos = geo.attributes.position;
+    const wUv = geo.attributes.uv;
+    for (let i = 0; i < wPos.count; i++) {
+      wUv.setXY(i, (wPos.getX(i) + roomW / 2) / roomW, wPos.getY(i) / wallH);
+    }
+    return geo;
+  };
+
+  let wallGeo = createBackWallGeo(currentWinX);
   const backWall = new THREE.Mesh(wallGeo, matWall);
   backWall.position.set(0, 0, wallZ - 0.14);
   backWall.receiveShadow = true;
@@ -433,7 +441,7 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
 
   // Window frame, sill, mullions & curtains
   const winGroup = new THREE.Group();
-  winGroup.position.set(winCenterX, winBottomY + winH / 2, wallZ - 0.02);
+  winGroup.position.set(currentWinX, winBottomY + winH / 2, wallZ - 0.02);
   const fThick = 0.085;
   const fDepth = 0.18;
 
@@ -496,15 +504,15 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
   );
 
   const windowDayMesh = new THREE.Mesh(backdropGeo, windowDayMat);
-  windowDayMesh.position.set(winCenterX, winBottomY + winH / 2 + 0.08, wallZ - 0.72);
+  windowDayMesh.position.set(currentWinX, winBottomY + winH / 2 + 0.08, wallZ - 0.72);
   roomGroup.add(windowDayMesh);
 
   const windowNightMesh = new THREE.Mesh(backdropGeo, windowNightMat);
-  windowNightMesh.position.set(winCenterX, winBottomY + winH / 2 + 0.08, wallZ - 0.74);
+  windowNightMesh.position.set(currentWinX, winBottomY + winH / 2 + 0.08, wallZ - 0.74);
   roomGroup.add(windowNightMesh);
 
   const windowTintMesh = new THREE.Mesh(backdropGeo, windowTintMat);
-  windowTintMesh.position.set(winCenterX, winBottomY + winH / 2 + 0.08, wallZ - 0.70);
+  windowTintMesh.position.set(currentWinX, winBottomY + winH / 2 + 0.08, wallZ - 0.70);
   roomGroup.add(windowTintMesh);
 
   // Soft sunlight shaft pouring across bedroom floor during morning/day/sunset
@@ -519,7 +527,7 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
     }),
   );
   const sunShaftMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(2.3, 2.35)), shaftMat);
-  sunShaftMesh.position.set(winCenterX + 0.28, 0.92, wallZ + 0.78);
+  sunShaftMesh.position.set(currentWinX + 0.28, 0.92, wallZ + 0.78);
   sunShaftMesh.rotation.set(-0.56, 0.08, 0);
   roomGroup.add(sunShaftMesh);
 
@@ -528,6 +536,16 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
    * ======================================================================= */
   const furnitureMap = {} as Record<FurnitureId, THREE.Group>;
   const pickableHitboxes: THREE.Mesh[] = [];
+
+  // Invisible window hitbox so user can drag the window left/right in Arrange mode
+  const windowHitbox = new THREE.Mesh(
+    track(new THREE.BoxGeometry(winW + 0.2, winH + 0.16, 0.28)),
+    track(new THREE.MeshBasicMaterial({ visible: false })),
+  );
+  windowHitbox.position.set(currentWinX, winBottomY + winH / 2, wallZ + 0.02);
+  windowHitbox.userData.furnitureId = 'window';
+  roomGroup.add(windowHitbox);
+  pickableHitboxes.push(windowHitbox);
 
   const registerFurniture = (id: FurnitureId, group: THREE.Group, hitOffsetY = 0) => {
     const meta = FURNITURE_CATALOG[id];
@@ -1005,6 +1023,24 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
     lampBulbMat.color.set(on ? '#fff4d2' : '#d8d2c6');
   };
 
+  const setWindowX = (x: number) => {
+    const clamped = THREE.MathUtils.clamp(x, ROOM_BOUNDS.bedroomWindowMinX, ROOM_BOUNDS.bedroomWindowMaxX);
+    if (Math.abs(clamped - currentWinX) < 0.002) return;
+    currentWinX = clamped;
+    const nextGeo = createBackWallGeo(currentWinX);
+    wallGeo.dispose();
+    wallGeo = nextGeo;
+    backWall.geometry = nextGeo;
+    winGroup.position.x = currentWinX;
+    windowHitbox.position.x = currentWinX;
+    sunShaftMesh.position.x = currentWinX + 0.28;
+    windowDayMesh.position.x = currentWinX;
+    windowNightMesh.position.x = currentWinX;
+    windowTintMesh.position.x = currentWinX;
+  };
+
+  const getWindowX = () => currentWinX;
+
   const setWindowDayNight = (hoursFloat: number, camX: number) => {
     const h = ((hoursFloat % 24) + 24) % 24;
     // Night factor: 0 in full day (8..16), 1 in full night (20..5)
@@ -1029,7 +1065,7 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
     windowTintMat.color.set(h > 12 ? '#ff8b4f' : '#ffc178');
 
     // Subtle parallax shift on the 2D outside scenery!
-    const px = winCenterX + camX * 0.14;
+    const px = currentWinX + camX * 0.14;
     windowDayMesh.position.x = px;
     windowNightMesh.position.x = px;
     windowTintMesh.position.x = px;
@@ -1046,6 +1082,7 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
     pickableHitboxes,
     floorHitbox,
     wallHitbox,
+    windowHitbox,
     windowDayMesh,
     windowNightMesh,
     windowTintMesh,
@@ -1059,8 +1096,11 @@ export function buildBedroomScene(maxAniso: number): BedroomSceneAssets {
     updateScreenGlow,
     setPaintingArt,
     setLampState,
+    setWindowX,
+    getWindowX,
     setWindowDayNight,
     dispose: () => {
+      wallGeo.dispose();
       for (const d of disposables) d.dispose();
     },
   };

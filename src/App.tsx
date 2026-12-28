@@ -42,6 +42,7 @@ import {
 } from './components/InspectorPanels';
 import { MeshEditorWorkspace } from './components/MeshEditorWorkspace';
 import { BedroomGameView } from './components/BedroomGameView';
+import { ROOM_LIST, RoomId } from './types/game';
 import { exportCharacterJSON, getDefaultGLBOffset, loadGLBFromFile } from './engine/exporters';
 import { createDefaultCustomGLBMaterial } from './engine/glbMaterials';
 import { useLanguage } from './i18n/LanguageContext';
@@ -152,6 +153,18 @@ export default function App() {
     };
   });
   const [activeTab, setActiveTab] = useState<StudioTabId>('game');
+  const [activeGameRoom, setActiveGameRoom] = useState<RoomId>(() => {
+    try {
+      const raw = localStorage.getItem('atelier_life_game_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { activeRoom?: string };
+        if (parsed.activeRoom === 'kitchen') return 'kitchen';
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'bedroom';
+  });
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
 
   // Viewport & Animation state
@@ -688,31 +701,54 @@ export default function App() {
           Atelier Doll 3D
         </span>
 
-        {/* Zone 2: Navigation Links */}
-        <nav className="flex items-center gap-5 md:gap-6 overflow-x-auto">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setInspectorOpen(true);
-                }}
-                className={`py-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                  active
-                    ? 'border-[#2f2a48] text-[#1c1d26]'
-                    : 'border-transparent text-[#5e6375] hover:text-[#1c1d26]'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Zone 2: Arena Dropdown in Game mode, Studio Tabs in Editor mode */}
+        {activeTab === 'game' ? (
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="header-arena-select"
+              className="text-[12px] font-semibold text-[#5e6375] whitespace-nowrap"
+            >
+              {t('Arena', 'Arena')}
+            </label>
+            <select
+              id="header-arena-select"
+              value={activeGameRoom}
+              onChange={(e) => setActiveGameRoom(e.target.value as RoomId)}
+              className="px-3 py-1.5 text-[12px] font-semibold bg-white border border-[#cfd6e3] rounded-lg text-[#1c1d26] focus:outline-none focus:border-[#2f2a48] cursor-pointer shadow-xs"
+            >
+              {ROOM_LIST.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {lang === 'id' ? r.labelId : r.labelEn}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <nav className="flex items-center gap-5 md:gap-6 overflow-x-auto">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setInspectorOpen(true);
+                  }}
+                  className={`py-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                    active
+                      ? 'border-[#2f2a48] text-[#1c1d26]'
+                      : 'border-transparent text-[#5e6375] hover:text-[#1c1d26]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
-        {/* Zone 3: Language Switcher + Primary Action */}
+        {/* Zone 3: Language Switcher + Mode-Appropriate Action */}
         <div className="flex items-center gap-2 shrink-0">
           <div
             className="flex items-center p-0.5 rounded-lg bg-[#eceff5] border border-[#d6dce7]"
@@ -744,15 +780,17 @@ export default function App() {
               EN
             </button>
           </div>
-          <button
-            type="button"
-            disabled={isExporting}
-            onClick={handleExportGLB}
-            className="px-3.5 py-2 text-[12px] font-semibold bg-[#2f2a48] text-white rounded-lg hover:bg-[#3f385f] disabled:opacity-60 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {isExporting ? t('Exporting...', 'Mengekspor...') : t('Export GLB', 'Ekspor GLB')}
-          </button>
+          {activeTab !== 'game' && (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleExportGLB}
+              className="px-3.5 py-2 text-[12px] font-semibold bg-[#2f2a48] text-white rounded-lg hover:bg-[#3f385f] disabled:opacity-60 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {isExporting ? t('Exporting...', 'Mengekspor...') : t('Export GLB', 'Ekspor GLB')}
+            </button>
+          )}
         </div>
       </header>
 
@@ -763,15 +801,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Standalone Cozy 3D Bedroom Daily-Life Game */}
+      {/* Standalone Cozy 3D Daily-Life Game (Clean, no character editing menus) */}
       {activeTab === 'game' && (
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <BedroomGameView
             characterConfig={config}
-            onOpenStudio={() => {
-              setActiveTab('hair');
-              setInspectorOpen(true);
-            }}
+            activeRoom={activeGameRoom}
+            onChangeRoom={setActiveGameRoom}
           />
         </div>
       )}
