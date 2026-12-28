@@ -13,6 +13,12 @@ import {
   getRefTopCapHairlineAdjustment,
 } from './refHairCollection';
 import { addCurlyStrandCluster, addFeatheredStrandCluster } from './strandClusters';
+import {
+  addApexDrapeLeaf,
+  addApexShortCanopy,
+  addUpwardConvergingBunBase,
+  isSelfContainedRefSheetHair,
+} from './ref32To39HairSheetBuilders';
 
 function addHairLock(
   parent: THREE.Group,
@@ -213,7 +219,7 @@ export function buildHairTop(
   const slot = rig.slots.hairTop;
   disposeGroupGeometries(slot);
   slot.clear();
-  if (hair.topStyle === 'none' || hair.frontStyle === 'ref_31_asym_swept_spikes') return;
+  if (hair.topStyle === 'none' || isSelfContainedRefSheetHair(hair.frontStyle)) return;
 
   const v = hair.volume;
   const capV = Math.max(0.995, v);
@@ -225,17 +231,9 @@ export function buildHairTop(
     hair.topStyle === 'side_part_crown' ||
     hair.topStyle === 'vegeta_flame_crown';
   const extraLift =
-    hair.topStyle === 'voluminous_crown'
-      ? 0.015
-      : hair.topStyle === 'male_spiky_crown' || hair.topStyle === 'vegeta_flame_crown'
-        ? 0.010
-        : hair.topStyle === 'parted_center_crown' || hair.topStyle === 'side_part_crown'
-          ? 0.010
-          : hair.topStyle === 'parted_sleek'
-            ? 0.006
-            : hair.topStyle === 'male_short_crop'
-              ? 0.006
-              : 0.003;
+    hair.topStyle === 'afro_cloud' || hair.topStyle === 'flat_top_crown'
+      ? 0.010
+      : 0.0;
 
   // Full HeadCranium outer envelope (from nape up to crown apex) for zero scalp bleed-through
   const skullRings = [
@@ -268,16 +266,21 @@ export function buildHairTop(
     return last;
   };
 
-  // Unified continuous crown-to-occiput hair shell with smooth spherical/ellipsoidal dome
-  // and a 100% parametric anatomical hairline curve (ZERO jagged clamped steps or skin z-fighting!)
-  const baseRadius = isBuzz ? 0.122 : isMaleCrop ? 0.1265 : 0.1285;
-  const yEllipScale = isBuzz ? 1.035 : isMaleCrop ? 1.045 : 1.052;
+  // Tight inner anti-leak liner (never protrudes as an inflated smooth helmet!)
+  const isSpecialVolumetric =
+    hair.topStyle === 'afro_cloud' || hair.topStyle === 'flat_top_crown';
+  const baseRadius = isBuzz
+    ? 0.120
+    : isSpecialVolumetric
+      ? 0.1265
+      : 0.1192;
+  const yEllipScale = isBuzz ? 1.018 : isSpecialVolumetric ? 1.048 : 1.008;
   const capPosY = 0.160;
   const capPosZ = -0.017;
   const vEff = isBuzz ? Math.max(0.995, 0.99 + (v - 1) * 0.25) : capV;
-  const capRxBase = baseRadius * (isBuzz ? 0.99 : isMaleCrop ? 0.995 : 1.005) * vEff;
+  const capRxBase = baseRadius * (isBuzz ? 0.99 : isSpecialVolumetric ? 1.00 : 0.998) * vEff;
   const capRyBase = baseRadius * yEllipScale * (1 + (vEff - 1) * 0.45);
-  const capRzBase = baseRadius * (isBuzz ? 1.065 : isMaleCrop ? 1.085 : 1.098) * vEff;
+  const capRzBase = baseRadius * (isBuzz ? 1.062 : isSpecialVolumetric ? 1.090 : 1.088) * vEff;
 
   // Smooth C1 anatomical hairline height around the full 360° head (absTheta = 0 front center, PI back nape)
   const hairlineStops: Array<{ a: number; y: number }> = [
@@ -407,7 +410,7 @@ export function buildHairTop(
         // Gentle radial skull-clearance safety check on lower/mid sides
         if (wy > 0.068 && wy < 0.258) {
           const sk = sampleSkullAtY(wy);
-          const minClear = 0.0032;
+          const minClear = 0.0018;
           const reqRx = sk.rx + minClear;
           const reqRz = sk.rz + minClear;
           const dx = x / reqRx;
@@ -494,6 +497,85 @@ export function buildHairTop(
   underCap.castShadow = false;
   underCap.receiveShadow = true;
   slot.add(underCap);
+
+  // Zero-helmet sculpted flat-wide leaf canopy covering ALL Male & Female hairstyles
+  // (skipped only for intentionally close-cropped buzz, curly afro cloud, and geometric flat-top)
+  const needsLeafCrown =
+    !isBuzz &&
+    hair.topStyle !== 'afro_cloud' &&
+    hair.topStyle !== 'flat_top_crown' &&
+    hair.frontStyle !== 'ref_01_buzz_wisps' &&
+    hair.frontStyle !== 'ref_07_fuzzy_crew' &&
+    hair.frontStyle !== 'ref_19_classic_crew_square' &&
+    hair.frontStyle !== 'ref_20_spiky_buzz_fringe' &&
+    hair.frontStyle !== 'ref_21_widow_receding';
+
+  if (needsLeafCrown) {
+    if (hair.topStyle === 'topknot_bun_crown' || hair.topStyle === 'odango_high_crown') {
+      // Smooth 360° upward-swept leaf ribbons pulling straight into the high bun/odango base
+      addUpwardConvergingBunBase(
+        slot,
+        mats.hair,
+        v,
+        `TopLeaf_${hair.topStyle}`,
+        [0.0, 0.308, -0.025],
+        false,
+      );
+    } else if (hair.topStyle === 'parted_center_crown' || hair.topStyle === 'parted_sleek') {
+      // Center-parted (x = 0) overlapping flat leaf canopy fanning cleanly left & right
+      addApexShortCanopy(slot, mats.hair, v, 'TopLeaf_Center', {
+        clearEars: true,
+        sweepSign: 0,
+        frontGapHalf: 0.44,
+        sideDrop: 0.008,
+        napeDrop: 0.004,
+      });
+    } else if (hair.topStyle === 'side_part_crown') {
+      // Asymmetric side-parted flat leaf canopy sweeping richly left→right
+      addApexShortCanopy(slot, mats.hair, v, 'TopLeaf_SidePart', {
+        clearEars: true,
+        sweepSign: -1,
+        frontGapHalf: 0.56,
+        sideDrop: 0.006,
+        napeDrop: 0.004,
+      });
+    } else {
+      // Standard radiating multi-tier flat leaf crown (zero helmet!) covering all male & female styles
+      const clearEars = !isMaleCrop || hair.topStyle === 'male_short_crop' || hair.topStyle === 'male_spiky_crown' || hair.topStyle === 'vegeta_flame_crown';
+      const sweepSign =
+        hair.topStyle === 'vegeta_flame_crown' || hair.topStyle === 'mohawk_ridge'
+          ? 0
+          : hair.topStyle === 'pompadour_crown'
+            ? -1
+            : 1;
+      addApexShortCanopy(slot, mats.hair, v, 'TopLeaf_Crown', {
+        clearEars,
+        sweepSign,
+        frontGapHalf: isMaleCrop ? 0.62 : 0.52,
+        sideDrop: isMaleCrop ? 0.004 : -0.012,
+        napeDrop: isMaleCrop ? 0.002 : -0.016,
+      });
+    }
+
+    // Extra subtle upper crown fringe blending leaves for voluminous styles
+    if (hair.topStyle === 'voluminous_crown') {
+      for (let i = 0; i < 8; i++) {
+        const th = -0.85 + (i / 7) * 1.70;
+        addApexDrapeLeaf(slot, mats.hair, `TopLeaf_VolFront_${i}`, v, th * 0.72, th, 0.194, {
+          apexRadius: 0.010,
+          apexY: 0.004,
+          radOffset: 0.0078,
+          wRoot: 0.013,
+          wBelly: 0.022,
+          tBelly: 0.0025,
+          midLift: 0.0052,
+          tipFlare: 0.002,
+          lengthSegments: 16,
+          radialSegments: 12,
+        });
+      }
+    }
+  }
 
   // Subtle close-cropped temple fade edges for Buzz Cut
   if (isBuzz) {

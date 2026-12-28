@@ -283,6 +283,12 @@ export function createSculptedHairLock(opts: HairLockOptions): THREE.BufferGeome
       inwardTuck = (1 - rSmooth) * thickStart * 0.30;
     }
 
+    // Enforce thin flat leaf proportions ("tipis kaya daun, bukan pisang") on all wide locks/side-bangs
+    // while keeping very fine round wisps/spirals (w < 0.0055) naturally delicate
+    if (w > 0.0055) {
+      th = Math.min(th, w * 0.22);
+    }
+
     // Fade strand grooves near root and tip so caps stay watertight and silky
     const grooveEnv =
       Math.min(1, t / 0.18) * Math.min(1, (1 - t) / 0.20) * (strandCount > 0 ? strandDepth : 0);
@@ -291,23 +297,26 @@ export function createSculptedHairLock(opts: HairLockOptions): THREE.BufferGeome
     const cosTw = Math.cos(angleTwist);
     const sinTw = Math.sin(angleTwist);
 
+    const leafPinch = w > 0.0055 ? Math.max(0.68, ridgeSharpness) : Math.max(0.45, ridgeSharpness);
+
     for (let j = 0; j <= radialSegments; j++) {
       const u = j / radialSegments;
       const phi = u * Math.PI * 2;
       const cp = Math.cos(phi);
       const sp = Math.sin(phi);
 
-      const edgePinch = 1 - ridgeSharpness * Math.pow(Math.abs(cp), 2.2);
+      const edgePinch = 1 - leafPinch * Math.pow(Math.abs(cp), 1.85);
       // Multi-strand longitudinal micro-fluting ("helai demi helai") across outer hair face
       const strandWave =
         grooveEnv > 0
-          ? Math.sin(phi * strandCount + Math.PI * 0.5) * grooveEnv * (0.55 + 0.45 * Math.max(0, sp))
+          ? Math.sin(phi * strandCount + Math.PI * 0.5) * grooveEnv * (0.45 + 0.55 * Math.max(0, sp))
           : 0;
 
-      const localX = cp * w * (1 + strandWave * 0.22);
+      const localX = cp * w * (1 + strandWave * 0.16);
       const localY =
-        sp * th * edgePinch * (1 + strandWave) +
-        (sp > 0 ? th * 0.14 * sp : 0) -
+        (sp >= 0
+          ? sp * th * edgePinch * (1 + strandWave * 0.65) + Math.pow(sp, 2.0) * th * 0.22
+          : sp * th * edgePinch * 0.36) -
         inwardTuck;
 
       const rx = localX * cosTw - localY * sinTw;

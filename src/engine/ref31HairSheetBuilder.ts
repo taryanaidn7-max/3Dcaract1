@@ -23,7 +23,7 @@ const HEAD_SKULL_RINGS: SkullRing[] = [
   { y: 0.278, rx: 0.024, rz: 0.027, oz: -0.012, bulge: 0 },
 ];
 
-function sampleSkullRing(y: number): SkullRing {
+export function sampleSkullRing(y: number): SkullRing {
   if (y <= HEAD_SKULL_RINGS[0].y) return HEAD_SKULL_RINGS[0];
   const last = HEAD_SKULL_RINGS[HEAD_SKULL_RINGS.length - 1];
   if (y >= last.y) return last;
@@ -49,7 +49,7 @@ function sampleSkullRing(y: number): SkullRing {
  * for a given angle `theta` (0 = +Z front, -PI/2 = -X viewer's left, +PI/2 = +X viewer's right, PI = -Z back)
  * and height `y`. Guarantees zero forehead clipping and crisp sheet separation!
  */
-function skullPt(theta: number, y: number, offset = 0): [number, number, number] {
+export function skullPt(theta: number, y: number, offset = 0): [number, number, number] {
   const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.278));
   const sinT = Math.sin(theta);
   const cosT = Math.cos(theta);
@@ -70,7 +70,7 @@ function skullPt(theta: number, y: number, offset = 0): [number, number, number]
 /**
  * Computes front surface Z on HeadCranium at exact (x, y) for forehead/bang clearance checks.
  */
-function skullFrontZ(x: number, y: number): number {
+export function skullFrontZ(x: number, y: number): number {
   const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.278));
   const sinT = THREE.MathUtils.clamp(x / Math.max(1e-4, r.rx), -0.98, 0.98);
   const cosT = Math.sqrt(Math.max(0.01, 1 - sinT * sinT));
@@ -84,7 +84,7 @@ function skullFrontZ(x: number, y: number): number {
 /**
  * Ensures a front point never dips closer than `minClear` in front of the bare forehead/brow surface.
  */
-function clearFront([x, y, z]: [number, number, number], minClear = 0.0055): [number, number, number] {
+export function clearFront([x, y, z]: [number, number, number], minClear = 0.0055): [number, number, number] {
   const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.278));
   if (z > r.oz && Math.abs(x) < r.rx * 0.96) {
     const fz = skullFrontZ(x, y);
@@ -95,7 +95,7 @@ function clearFront([x, y, z]: [number, number, number], minClear = 0.0055): [nu
   return [x, y, z];
 }
 
-interface SheetBladeOptions {
+export interface SheetBladeOptions {
   /** Spine control points in Head local space (root -> mid arch -> sharp tip) */
   points: [number, number, number][];
   /** Half-width at root, widest belly, and tip */
@@ -134,7 +134,7 @@ interface SheetBladeOptions {
  * - Gently flattened/beveled inner face so sheets nest neatly over the head & cast clean shadows
  * - Pinched lateral edges tapering smoothly to a razor-crisp curved point
  */
-function createHairSheetBlade(opts: SheetBladeOptions): THREE.BufferGeometry {
+export function createHairSheetBlade(opts: SheetBladeOptions): THREE.BufferGeometry {
   const {
     points,
     wRoot,
@@ -216,6 +216,14 @@ function createHairSheetBlade(opts: SheetBladeOptions): THREE.BufferGeometry {
       tuckOffset = (1 - rs) * tRoot * 0.45;
     }
 
+    // Enforce sleek thin leaf proportion on wide hair sheets (no banana bulk on side bangs/crests)
+    if (w >= 0.006) {
+      th = Math.min(th, w * 0.22);
+    }
+
+    const effEdgePinch = w >= 0.006 ? Math.max(edgePinch, 0.70) : edgePinch;
+    const effInnerFlatten = w >= 0.006 ? Math.max(innerFlatten, 0.72) : innerFlatten;
+
     const angTw = twist * t;
     const cosTw = Math.cos(angTw);
     const sinTw = Math.sin(angTw);
@@ -227,7 +235,7 @@ function createHairSheetBlade(opts: SheetBladeOptions): THREE.BufferGeometry {
       const sp = Math.sin(phi);
 
       // Sharp clean sculpted blade edges
-      const edgeScale = 1 - edgePinch * Math.pow(Math.abs(cp), 1.85);
+      const edgeScale = 1 - effEdgePinch * Math.pow(Math.abs(cp), 1.85);
       // Smooth crowned outer face with subtle center anime ridge
       let ry: number;
       if (sp >= 0) {
@@ -235,7 +243,7 @@ function createHairSheetBlade(opts: SheetBladeOptions): THREE.BufferGeometry {
         ry = sp * th * edgeScale + ridge;
       } else {
         // Gently flattened/cupped inner face so underside casts clean sharp shadow
-        const flatInner = 1 - innerFlatten * (1 - Math.abs(cp) * 0.35);
+        const flatInner = 1 - effInnerFlatten * (1 - Math.abs(cp) * 0.35);
         ry = sp * th * edgeScale * flatInner;
       }
       ry -= tuckOffset;
@@ -315,7 +323,7 @@ function createHairSheetBlade(opts: SheetBladeOptions): THREE.BufferGeometry {
   return geom;
 }
 
-function addSheet(
+export function addSheet(
   parent: THREE.Group,
   mat: THREE.Material,
   name: string,
@@ -342,29 +350,41 @@ function addSheet(
  * Matches the clean high forehead hairline, tapered temples right above both ears, and
  * snug rounded occiput so every sculpted hair sheet stands out crisply with cast shadows.
  */
-function buildCroppedUndercutBaseCap(
+export function buildCroppedUndercutBaseCap(
   parent: THREE.Group,
   mat: THREE.Material,
   volume: number,
+  options?: {
+    frontY?: number;
+    sideY?: number;
+    napeY?: number;
+    name?: string;
+    clearEar?: boolean;
+  },
 ): void {
   const vEff = THREE.MathUtils.lerp(1.0, volume, 0.35);
   const capPosY = 0.160;
   const capPosZ = -0.018;
-  const capRxBase = 0.1195 * vEff;
-  const capRyBase = 0.1235 * (1 + (vEff - 1) * 0.4);
-  const capRzBase = 0.132 * vEff;
+  const capRxBase = 0.1200 * vEff;
+  const capRyBase = 0.1230 * (1 + (vEff - 1) * 0.4);
+  const capRzBase = 0.1325 * vEff;
+
+  const frontY = options?.frontY ?? 0.197;
+  const sideY = options?.sideY ?? 0.126;
+  const napeY = options?.napeY ?? 0.066;
+  const clearEar = options?.clearEar ?? true;
 
   // Hairline stops (absTheta = 0 front center, PI back nape)
   const hairlineStops: Array<{ a: number; y: number }> = [
-    { a: 0.0, y: 0.197 },    // Clean bare forehead band visible underneath hero bang
-    { a: 0.44, y: 0.195 },   // Slight flat rounded arch across upper forehead
-    { a: 0.80, y: 0.178 },   // Upper temple curve
-    { a: 1.06, y: 0.148 },   // Crisp tapered temple edge
-    { a: 1.28, y: 0.116 },   // Tapered sideburn corner neatly in front of ear
-    { a: 1.56, y: 0.126 },   // Arches cleanly above ear top (y ~ 0.118)
-    { a: 1.98, y: 0.094 },   // Sweeps neatly behind ear
-    { a: 2.52, y: 0.070 },   // Lower occiput
-    { a: Math.PI, y: 0.066 }, // Short clean nape
+    { a: 0.0, y: frontY },
+    { a: 0.44, y: frontY - 0.002 },
+    { a: 0.80, y: frontY - 0.019 },
+    { a: 1.06, y: Math.min(frontY - 0.042, sideY + 0.022) },
+    { a: 1.28, y: clearEar ? Math.max(0.114, sideY - 0.010) : sideY - 0.010 },
+    { a: 1.56, y: sideY },
+    { a: 1.98, y: Math.min(sideY - 0.028, napeY + 0.028) },
+    { a: 2.52, y: napeY + 0.004 },
+    { a: Math.PI, y: napeY },
   ];
 
   const sampleHairlineY = (theta: number): number => {
@@ -410,26 +430,38 @@ function buildCroppedUndercutBaseCap(
         let wy = cosP * capRyBase + capPosY;
         let wz = sinP * cosT * capRzBase + capPosZ;
 
-        // Smooth hug toward actual skull contour so the cropped undercut feels sleek & tight
-        const sk = sampleSkullRing(THREE.MathUtils.clamp(wy, 0.043, 0.278));
-        const hugT = THREE.MathUtils.smoothstep(vRow, 0.58, 1.0);
-        const minClear = THREE.MathUtils.lerp(0.0046, 0.0024, hugT);
-        const targetRx = sk.rx + minClear;
-        const targetRz = sk.rz + minClear + (cosT > 0 ? sk.bulge * Math.pow(cosT, 2.2) : 0);
+        // Guarantee anti-leak cap ALWAYS clears the actual white skull surface by ~2mm
+        // all the way up to y=0.266 while fading smoothly to zero at the zenith pole (no flat disc!)
+        if (wy > 0.064 && wy < 0.270) {
+          const sk = sampleSkullRing(THREE.MathUtils.clamp(wy, 0.043, 0.278));
+          const poleFade = 1 - THREE.MathUtils.smoothstep(wy, 0.258, 0.270);
+          const hugT = THREE.MathUtils.smoothstep(vRow, 0.56, 1.0) * poleFade;
+          const minClear = THREE.MathUtils.lerp(0.0020, 0.0014, hugT);
+          const targetRx = sk.rx + minClear;
+          const targetRz = sk.rz + minClear + (cosT > 0 ? sk.bulge * Math.pow(cosT, 2.2) : 0);
 
-        const dx = x / Math.max(1e-4, targetRx);
-        const dz = (wz - sk.oz) / Math.max(1e-4, targetRz);
-        const er = Math.hypot(dx, dz);
-        if (er > 1e-4) {
-          const desiredR = er < 1.0 ? 1.0 : THREE.MathUtils.lerp(er, 1.0, hugT * hugT * 0.92);
-          const s = desiredR / er;
-          x *= s;
-          wz = sk.oz + (wz - sk.oz) * s;
+          const dx = x / Math.max(1e-4, targetRx);
+          const dz = (wz - sk.oz) / Math.max(1e-4, targetRz);
+          const er = Math.hypot(dx, dz);
+          if (er > 1e-4) {
+            if (er < 1.0) {
+              // Never allow white skull skin to poke through the inner cap!
+              const desiredR = THREE.MathUtils.lerp(er, 1.0, poleFade);
+              const s = desiredR / er;
+              x *= s;
+              wz = sk.oz + (wz - sk.oz) * s;
+            } else if (hugT > 0.001) {
+              const desiredR = THREE.MathUtils.lerp(er, 1.0, hugT * hugT * 0.90);
+              const s = desiredR / er;
+              x *= s;
+              wz = sk.oz + (wz - sk.oz) * s;
+            }
+          }
         }
 
-        // Prevent sharp top dome overhang
-        if (wy > 0.278 + 0.006) {
-          wy = THREE.MathUtils.lerp(wy, 0.278 + 0.006, 0.55);
+        // Smooth rounded cap zenith
+        if (wy > 0.280) {
+          wy = 0.280 + (wy - 0.280) * 0.45;
         }
 
         positions.push(x, wy - capPosY, wz - capPosZ);
@@ -490,7 +522,7 @@ function buildCroppedUndercutBaseCap(
   nAttr.needsUpdate = true;
 
   const cap = new THREE.Mesh(geom, mat);
-  cap.name = 'Ref31_UndercutBaseCap';
+  cap.name = options?.name ?? 'Ref31_UndercutBaseCap';
   cap.position.set(0, capPosY, capPosZ);
   cap.castShadow = true;
   cap.receiveShadow = true;
@@ -501,7 +533,8 @@ function buildCroppedUndercutBaseCap(
  * Builds Hair #31 ("Asym Swept Crest Undercut") sheet-by-sheet from individually sculpted
  * tapered 3D hair blades arranged exactly like the user's reference image:
  *  - Clean tight cropped undercut base cap exposing the smooth forehead band & ears
- *  - Group A: Signature sweeping Hero Bang arching left-downward over the bare forehead to outer right-eye corner
+ *  - Group A: Signature sweeping Hero Bang arching left-downward over the forehead to outer right-eye corner
+ *  - Group F: Inner forehead neatly arranged thin elongated leaf sheets (3 staggered tiers covering forehead cleanly)
  *  - Group B: Layered sweeping left-side crest fan (6 distinct curved shark-fin blades + crown peak tip)
  *  - Group C: Viewer's-right counter-directional rosette fan (7 distinct stacked leaf/feather blades fanning up-left)
  *  - Group D: Tapered tight side temple wisps framing above both ears
@@ -559,6 +592,138 @@ export function buildRef31AsymSweptSpikes(
     },
     v,
   );
+
+  // =========================================================================
+  // GROUP F: INNER FOREHEAD THIN ELONGATED LEAF SHEETS
+  // Neat, slim, slightly thin leaf-shaped hair sheets arranged side-by-side
+  // in 3 shingled tiers sweeping diagonally sideways (right -> left) to follow
+  // the asymmetrical Hero Bang & crest flow above.
+  // =========================================================================
+  const addForeheadLeaf = (
+    name: string,
+    thRoot: number,
+    thTip: number,
+    yRoot: number,
+    yTip: number,
+    radBase: number,
+    wBelly: number,
+    tBelly: number,
+    bellyPos: number,
+  ) => {
+    // Graceful diagonal C-curve (slightly arched like the Hero Bang above, not a stiff straight line)
+    const th1 = THREE.MathUtils.lerp(thRoot, thTip, 0.28);
+    const th2 = THREE.MathUtils.lerp(thRoot, thTip, 0.68);
+    const y1 = THREE.MathUtils.lerp(yRoot, yTip, 0.24) + 0.004;
+    const y2 = THREE.MathUtils.lerp(yRoot, yTip, 0.64) + 0.0025;
+    const midTh = THREE.MathUtils.lerp(thRoot, thTip, 0.52);
+    addSheet(
+      slot,
+      mat,
+      name,
+      {
+        points: [
+          skullPt(thRoot, yRoot, Math.max(0.0018, radBase - 0.0022)),
+          skullPt(th1, y1, radBase + 0.0005),
+          skullPt(th2, y2, radBase + 0.0009),
+          skullPt(thTip, scaleDrop(yTip, 0.220), radBase - 0.0003),
+        ],
+        wRoot: wBelly * 0.66,
+        wBelly,
+        wTip: 0.00032,
+        tRoot: tBelly * 0.72,
+        tBelly,
+        tTip: 0.00024,
+        bellyPos,
+        tipExp: 1.32,
+        outStart: [Math.sin(thRoot) * 0.90, 0.28, Math.cos(thRoot) * 0.90],
+        outEnd: [Math.sin(midTh) * 0.94, 0.14, Math.cos(midTh) * 0.94],
+        edgePinch: 0.62,
+        outerRidge: 0.24,
+        innerFlatten: 0.62,
+        lengthSegments: 20,
+        radialSegments: 14,
+      },
+      v,
+    );
+  };
+
+  // Tier 1: Inner neat foundation row (13 slender elongated leaf sheets sweeping diagonally left)
+  const innerCount = 13;
+  for (let i = 0; i < innerCount; i++) {
+    const u = i / (innerCount - 1); // 0 = viewer's left (-X), 1 = viewer's right (+X)
+    // Shift roots rightward so swept tips cover the entire forehead cleanly from temple to temple
+    const thRoot = THREE.MathUtils.lerp(-0.62, 1.12, u);
+    const absR = Math.abs(thRoot);
+    // Strong diagonal sweep to viewer's left mirroring the Hero Bang & Right Fan angle
+    const sweep = THREE.MathUtils.lerp(0.38, 0.50, Math.sin(u * Math.PI));
+    const thTip = thRoot - sweep;
+    const yRoot = 0.236 - Math.pow(absR, 1.35) * 0.020;
+    // Gentle diagonal flow: slightly higher on viewer's right, tapering gracefully lower toward left
+    const diagSlope = THREE.MathUtils.lerp(-0.009, 0.008, u);
+    const templeDrop = Math.pow(Math.max(0, Math.abs(thTip) - 0.60) / 0.42, 1.55) * 0.012;
+    const altScallop = (i % 2 === 0 ? -0.0028 : 0.0024);
+    const yTip = 0.162 + diagSlope - templeDrop + altScallop;
+    addForeheadLeaf(
+      `Ref31_ForeheadLeaf_Inner_${i}`,
+      thRoot,
+      thTip,
+      yRoot,
+      yTip,
+      0.0046,
+      0.0076,
+      0.0024,
+      0.40,
+    );
+  }
+
+  // Tier 2: Staggered outer shingled row (10 finer slim leaf sheets flowing diagonally between Tier 1 seams)
+  const midCount = 10;
+  for (let i = 0; i < midCount; i++) {
+    const u = (i + 0.5) / midCount;
+    const thRoot = THREE.MathUtils.lerp(-0.50, 1.04, u);
+    const absR = Math.abs(thRoot);
+    const sweep = THREE.MathUtils.lerp(0.42, 0.54, Math.sin(u * Math.PI));
+    const thTip = thRoot - sweep;
+    const yRoot = 0.240 - Math.pow(absR, 1.35) * 0.018;
+    const diagSlope = THREE.MathUtils.lerp(-0.008, 0.009, u);
+    const templeDrop = Math.pow(Math.max(0, Math.abs(thTip) - 0.56) / 0.40, 1.5) * 0.010;
+    const altStep = (i % 2 === 0 ? -0.0022 : 0.0028);
+    const yTip = 0.171 + diagSlope - templeDrop + altStep;
+    addForeheadLeaf(
+      `Ref31_ForeheadLeaf_Mid_${i}`,
+      thRoot,
+      thTip,
+      yRoot,
+      yTip,
+      0.0066,
+      0.0060,
+      0.0020,
+      0.38,
+    );
+  }
+
+  // Tier 3: Delicate upper-forehead swept feather leaves (6 ultra-thin sheets echoing the Hero Bang arch)
+  const upperCount = 6;
+  for (let i = 0; i < upperCount; i++) {
+    const u = (i + 0.5) / upperCount;
+    const thRoot = THREE.MathUtils.lerp(-0.20, 0.88, u);
+    const sweep = THREE.MathUtils.lerp(0.46, 0.56, Math.sin(u * Math.PI));
+    const thTip = thRoot - sweep;
+    const yRoot = 0.246 - Math.abs(thRoot) * 0.014;
+    const diagSlope = THREE.MathUtils.lerp(-0.007, 0.010, u);
+    const yTip = 0.184 + diagSlope + (i % 2 === 0 ? -0.0025 : 0.003);
+    addForeheadLeaf(
+      `Ref31_ForeheadLeaf_Upper_${i}`,
+      thRoot,
+      thTip,
+      yRoot,
+      yTip,
+      0.0082,
+      0.0052,
+      0.0017,
+      0.35,
+    );
+  }
 
   // =========================================================================
   // GROUP B: MAIN SWEEPING LEFT CREST (6 distinct curved shark-fin blades)
@@ -897,214 +1062,296 @@ export function buildRef31AsymSweptSpikes(
   rightFanSheets.forEach(({ name, ...opts }) => addSheet(slot, mat, name, opts, v));
 
   // =========================================================================
-  // GROUP D: CLOSE-CROPPED LAYERED TEMPLE & SIDEBURN SHEETS
-  // Tightly tapered wisps hugging both temples cleanly in front of each ear.
+  // GROUP D & E: FLAT, WIDE, THIN SHINGLED LEAF SHEETS (SIDES, BACK & CROWN)
+  // Wide flattened leaf cross-section ("daun gepeng & lebar", width ~7x-8x
+  // thickness) arranged tightly in staggered overlapping tiers covering the
+  // entire sides, temples, occiput, and nape cleanly with zero banana bulk.
   // =========================================================================
-  // Viewer's Right (+X) sleek tapered temple ticks blending down from fan hub
-  const rightTemples: Array<{ name: string; pts: [number, number, number][]; w: number; th: number }> = [
-    {
-      name: 'Ref31_RightTemple_Upper',
-      pts: [
-        skullPt(1.18, 0.206, 0.004),
-        skullPt(1.22, 0.178, 0.007),
-        skullPt(1.20, 0.150, 0.005),
-      ],
-      w: 0.011,
-      th: 0.006,
-    },
-    {
-      name: 'Ref31_RightTemple_Sideburn',
-      pts: [
-        skullPt(1.24, 0.186, 0.003),
-        skullPt(1.28, 0.152, 0.006),
-        skullPt(1.26, 0.118, 0.004),
-      ],
-      w: 0.0095,
-      th: 0.005,
-    },
-    {
-      name: 'Ref31_RightTemple_BackEar',
-      pts: [
-        skullPt(1.42, 0.194, 0.004),
-        skullPt(1.48, 0.160, 0.007),
-        skullPt(1.54, 0.130, 0.005),
-      ],
-      w: 0.0115,
-      th: 0.006,
-    },
-  ];
-  rightTemples.forEach((rt) => {
+  const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+  const addFlatWideLeaf = (
+    name: string,
+    thRoot: number,
+    thTip: number,
+    yRoot: number,
+    yTip: number,
+    radOffset: number,
+    wBelly: number,
+    tBelly: number,
+    bellyPos = 0.42,
+    liftMid = 0.003,
+  ) => {
+    // Interpolate along shortest angular arc so leaves crossing ±PI never wrap around the face!
+    const delta = wrapAngle(thTip - thRoot);
+    const th1 = wrapAngle(thRoot + delta * 0.30);
+    const th2 = wrapAngle(thRoot + delta * 0.68);
+    const thEnd = wrapAngle(thRoot + delta);
+    const midTh = wrapAngle(thRoot + delta * 0.50);
+    const y1 = THREE.MathUtils.lerp(yRoot, yTip, 0.28) + liftMid;
+    const y2 = THREE.MathUtils.lerp(yRoot, yTip, 0.68) + liftMid * 0.55;
+
     addSheet(
       slot,
       mat,
-      rt.name,
-      {
-        points: rt.pts,
-        wRoot: rt.w,
-        wBelly: rt.w * 1.05,
-        tRoot: rt.th,
-        tBelly: rt.th * 1.05,
-        bellyPos: 0.34,
-        tipExp: 1.38,
-        outStart: [0.94, 0.12, 0.32],
-        outEnd: [0.92, 0.02, 0.38],
-        edgePinch: 0.50,
-        outerRidge: 0.16,
-        innerFlatten: 0.44,
-        lengthSegments: 16,
-        radialSegments: 14,
-      },
-      v,
-    );
-  });
-
-  // Viewer's Left (-X) sleek tapered temple sheets tucked cleanly underneath the big crest
-  const leftTemples: Array<{ name: string; pts: [number, number, number][]; w: number; th: number }> = [
-    {
-      name: 'Ref31_LeftTemple_Upper',
-      pts: [
-        skullPt(-1.14, 0.208, 0.004),
-        skullPt(-1.20, 0.176, 0.007),
-        skullPt(-1.22, 0.144, 0.005),
-      ],
-      w: 0.0115,
-      th: 0.0062,
-    },
-    {
-      name: 'Ref31_LeftTemple_Sideburn',
-      pts: [
-        skullPt(-1.20, 0.184, 0.003),
-        skullPt(-1.26, 0.148, 0.006),
-        skullPt(-1.26, 0.114, 0.004),
-      ],
-      w: 0.010,
-      th: 0.0055,
-    },
-    {
-      name: 'Ref31_LeftTemple_BackEar',
-      pts: [
-        skullPt(-1.42, 0.196, 0.004),
-        skullPt(-1.50, 0.162, 0.007),
-        skullPt(-1.56, 0.132, 0.005),
-      ],
-      w: 0.012,
-      th: 0.0062,
-    },
-  ];
-  leftTemples.forEach((lt) => {
-    addSheet(
-      slot,
-      mat,
-      lt.name,
-      {
-        points: lt.pts,
-        wRoot: lt.w,
-        wBelly: lt.w * 1.05,
-        tRoot: lt.th,
-        tBelly: lt.th * 1.05,
-        bellyPos: 0.34,
-        tipExp: 1.38,
-        outStart: [-0.94, 0.12, 0.32],
-        outEnd: [-0.92, 0.02, 0.38],
-        edgePinch: 0.50,
-        outerRidge: 0.16,
-        innerFlatten: 0.44,
-        lengthSegments: 16,
-        radialSegments: 14,
-      },
-      v,
-    );
-  });
-
-  // =========================================================================
-  // GROUP E: 360° LAYERED CROWN & OCCIPUT SHEETS
-  // Continuing the same sculpted blade language across the top-back & nape
-  // so rotating around the head shows a complete cohesive studio sculpture.
-  // =========================================================================
-  const backCrownLayers: Array<{
-    name: string;
-    th0: number;
-    th1: number;
-    th2: number;
-    y0: number;
-    y1: number;
-    y2: number;
-    off: number;
-    w: number;
-    t: number;
-  }> = [
-    // Upper crown sweeping diagonally back-left
-    { name: 'Ref31_BackCrown_0', th0: 1.45, th1: 2.05, th2: 2.58, y0: 0.244, y1: 0.228, y2: 0.194, off: 0.012, w: 0.019, t: 0.010 },
-    { name: 'Ref31_BackCrown_1', th0: 1.88, th1: 2.48, th2: 3.04, y0: 0.248, y1: 0.232, y2: 0.196, off: 0.013, w: 0.020, t: 0.0105 },
-    { name: 'Ref31_BackCrown_2', th0: 2.42, th1: 3.00, th2: -2.68, y0: 0.246, y1: 0.228, y2: 0.190, off: 0.013, w: 0.020, t: 0.0105 },
-    { name: 'Ref31_BackCrown_3', th0: 2.98, th1: -2.58, th2: -2.02, y0: 0.244, y1: 0.224, y2: 0.184, off: 0.012, w: 0.019, t: 0.010 },
-    // Mid-occiput layered tapered blades sweeping downward into neat nape
-    { name: 'Ref31_BackMid_0', th0: 1.65, th1: 1.86, th2: 1.98, y0: 0.198, y1: 0.146, y2: 0.098, off: 0.009, w: 0.017, t: 0.0085 },
-    { name: 'Ref31_BackMid_1', th0: 2.18, th1: 2.34, th2: 2.44, y0: 0.198, y1: 0.138, y2: 0.084, off: 0.010, w: 0.0185, t: 0.009 },
-    { name: 'Ref31_BackMid_2', th0: 2.74, th1: 2.86, th2: 2.92, y0: 0.200, y1: 0.134, y2: 0.072, off: 0.011, w: 0.0195, t: 0.0095 },
-    { name: 'Ref31_BackMid_3', th0: -2.94, th1: -2.84, th2: -2.76, y0: 0.200, y1: 0.134, y2: 0.072, off: 0.011, w: 0.0195, t: 0.0095 },
-    { name: 'Ref31_BackMid_4', th0: -2.36, th1: -2.24, th2: -2.14, y0: 0.198, y1: 0.138, y2: 0.084, off: 0.010, w: 0.0185, t: 0.009 },
-    { name: 'Ref31_BackMid_5', th0: -1.78, th1: -1.86, th2: -1.96, y0: 0.198, y1: 0.146, y2: 0.098, off: 0.009, w: 0.017, t: 0.0085 },
-    // Short crisp upper-back layered wing tips peeking slightly in side view
-    { name: 'Ref31_BackTop_Left', th0: -2.15, th1: -1.98, th2: -1.78, y0: 0.258, y1: 0.244, y2: 0.214, off: 0.014, w: 0.017, t: 0.009 },
-    { name: 'Ref31_BackTop_Center', th0: 2.92, th1: 3.12, th2: -2.96, y0: 0.260, y1: 0.250, y2: 0.218, off: 0.014, w: 0.0175, t: 0.0092 },
-  ];
-
-  backCrownLayers.forEach((bl) => {
-    const midTh = bl.th1;
-    addSheet(
-      slot,
-      mat,
-      bl.name,
+      name,
       {
         points: [
-          skullPt(bl.th0, bl.y0, bl.off * 0.45),
-          skullPt(bl.th1, bl.y1, bl.off),
-          skullPt(bl.th2, bl.y2, bl.off * 0.72),
+          skullPt(thRoot, yRoot, Math.max(0.0018, radOffset - 0.0022)),
+          skullPt(th1, y1, radOffset + 0.0004),
+          skullPt(th2, y2, radOffset + 0.0009),
+          skullPt(thEnd, yTip, radOffset - 0.0005),
         ],
-        wRoot: bl.w * 0.85,
-        wBelly: bl.w,
-        tRoot: bl.t * 0.82,
-        tBelly: bl.t,
-        bellyPos: 0.36,
-        tipExp: 1.38,
-        outStart: [Math.sin(bl.th0), 0.36, Math.cos(bl.th0)],
-        outEnd: [Math.sin(midTh), 0.10, Math.cos(midTh)],
-        edgePinch: 0.50,
-        outerRidge: 0.18,
-        innerFlatten: 0.42,
+        wRoot: wBelly * 0.72,
+        wBelly,
+        wTip: 0.0004,
+        tRoot: tBelly * 0.72,
+        tBelly,
+        tTip: 0.00025,
+        bellyPos,
+        tipExp: 1.36,
+        outStart: [Math.sin(thRoot) * 0.94, 0.22, Math.cos(thRoot) * 0.94],
+        outEnd: [Math.sin(midTh) * 0.98, 0.08, Math.cos(midTh) * 0.98],
+        edgePinch: 0.72,     // Razor-thin flat leaf edges
+        outerRidge: 0.24,    // Crisp subtle central leaf vein catchlight
+        innerFlatten: 0.76,  // Flat hugging underside so leaves shingle flush over scalp
         lengthSegments: 18,
         radialSegments: 14,
       },
       v,
     );
+  };
+
+  // --- Helper: Clean anatomical lower edge height clearing both ears cleanly ---
+  // theta: 0 = front (+Z), ±1.36..±1.88 = ears, ±PI = center back nape (-Z)
+  const earAndNapeTipY = (theta: number, baseRowDrop: number): number => {
+    const a = Math.abs(wrapAngle(theta));
+    // Sideburn in front of ear (|theta| ~ 1.00..1.30)
+    if (a < 1.34) {
+      const t = THREE.MathUtils.clamp((a - 0.96) / 0.38, 0, 1);
+      return THREE.MathUtils.lerp(0.140, 0.112, t) + baseRowDrop * 0.35;
+    }
+    // Arch neatly right above ear top (ear top ~0.122)
+    if (a <= 1.88) {
+      const earCenter = 1.62;
+      const arch = Math.exp(-Math.pow((a - earCenter) / 0.24, 2));
+      return 0.124 + arch * 0.012 + baseRowDrop * 0.25;
+    }
+    // Sweep cleanly down behind ear toward center nape
+    const u = THREE.MathUtils.clamp((a - 1.88) / (Math.PI - 1.88), 0, 1);
+    return THREE.MathUtils.lerp(0.098, 0.068, Math.pow(u, 0.85)) + baseRowDrop;
+  };
+
+  // --- GROUP D: SIDES & TEMPLES (Left & Right, 2 flat wide shingled tiers per side) ---
+  ([-1, 1] as const).forEach((s) => {
+    const label = s > 0 ? 'Right' : 'Left';
+
+    // Side Inner Tier: 6 wide flat thin leaves hugging from temple front cleanly around ear top
+    const sideInnerCount = 6;
+    for (let i = 0; i < sideInnerCount; i++) {
+      const u = i / (sideInnerCount - 1);
+      const absTh = THREE.MathUtils.lerp(0.98, 1.88, u);
+      const thRoot = s * (absTh - 0.06);
+      const thTip = s * (absTh + 0.08);
+      const yRoot = THREE.MathUtils.lerp(0.222, 0.214, u);
+      const altTip = i % 2 === 0 ? -0.0025 : 0.0025;
+      const yTip = earAndNapeTipY(thTip, 0) + altTip;
+      addFlatWideLeaf(
+        `Ref31_${label}Side_Inner_${i}`,
+        thRoot,
+        thTip,
+        yRoot,
+        yTip,
+        0.0040,
+        0.0185, // Wide flat leaf (37mm total width)
+        0.0024, // Very thin (4.8mm total thickness -> ~7.7:1 width:thick!)
+        0.44,
+        0.0022,
+      );
+    }
+
+    // Side Outer Tier: 5 staggered wide flat thin leaves sweeping smoothly over upper temple
+    const sideOuterCount = 5;
+    for (let i = 0; i < sideOuterCount; i++) {
+      const u = (i + 0.5) / sideOuterCount;
+      const absTh = THREE.MathUtils.lerp(0.96, 1.86, u);
+      // Follow gentle asymmetrical sweep: viewer's right (+1) sweeps back slightly more neatly,
+      // viewer's left (-1) flows slightly forward-down underneath the big sweeping crest
+      const thRoot = s * absTh - 0.14;
+      const thTip = s * absTh + (s > 0 ? 0.10 : 0.06);
+      const yRoot = THREE.MathUtils.lerp(0.244, 0.236, u);
+      const altTip = i % 2 === 0 ? -0.002 : 0.003;
+      const yTip = earAndNapeTipY(thTip, 0.022) + altTip;
+      addFlatWideLeaf(
+        `Ref31_${label}Side_Outer_${i}`,
+        thRoot,
+        thTip,
+        yRoot,
+        yTip,
+        0.0062,
+        0.0175,
+        0.0022,
+        0.42,
+        0.0028,
+      );
+    }
   });
 
-  // Top-center subtle seam bridge sheets covering the vertex between left crest & right fan
+  // --- GROUP E: FULL BACK & OCCIPUT (3 flat wide shingled tiers covering the entire back scalp) ---
+  // Continuous angular span wrapping cleanly from behind Right Ear (+1.86) across ±PI to behind Left Ear (-1.86)
+  const backStart = 1.86;
+  const backSpan = (Math.PI * 2) - backStart * 2; // ~2.56 rad across the back
+
+  // Back Row 1 (Lower Nape Base): 12 wide flat thin leaves hugging tightly down to the nape
+  const backInnerCount = 12;
+  for (let i = 0; i < backInnerCount; i++) {
+    const u = i / (backInnerCount - 1);
+    const thTip = wrapAngle(backStart + u * backSpan);
+    // Subtle diagonal right-to-left sweep across the back matching the hairstyle above
+    const sweep = THREE.MathUtils.lerp(0.16, 0.08, u);
+    const thRoot = wrapAngle(thTip - sweep);
+    const yRoot = 0.206 + Math.sin(u * Math.PI) * 0.012;
+    const altScallop = i % 2 === 0 ? -0.0035 : 0.003;
+    const yTip = scaleDrop(earAndNapeTipY(thTip, 0) + altScallop, 0.200);
+    addFlatWideLeaf(
+      `Ref31_Back_Inner_${i}`,
+      thRoot,
+      thTip,
+      yRoot,
+      yTip,
+      0.0042,
+      0.0225, // Wide flat leaf (45mm total width)
+      0.0026, // Thin flat (5.2mm total thickness -> ~8.6:1 width:thick!)
+      0.46,
+      0.0024,
+    );
+  }
+
+  // Back Row 2 (Mid-Occiput Shingled Tier): 10 wide flat thin leaves staggered neatly between Row 1 seams
+  const backMidCount = 10;
+  for (let i = 0; i < backMidCount; i++) {
+    const u = (i + 0.5) / backMidCount;
+    const thTip = wrapAngle(backStart + 0.04 + u * (backSpan - 0.08));
+    const sweep = THREE.MathUtils.lerp(0.24, 0.14, u);
+    const thRoot = wrapAngle(thTip - sweep);
+    const yRoot = 0.238 + Math.sin(u * Math.PI) * 0.010;
+    const altScallop = i % 2 === 0 ? -0.003 : 0.0035;
+    const yTip = earAndNapeTipY(thTip, 0.046) + altScallop;
+    addFlatWideLeaf(
+      `Ref31_Back_Mid_${i}`,
+      thRoot,
+      thTip,
+      yRoot,
+      yTip,
+      0.0064,
+      0.0215,
+      0.0024,
+      0.44,
+      0.0030,
+    );
+  }
+
+  // Back Row 3 (Apex-Anchored Upper Crown Swept Tier): 12 wide flat thin leaves originating RIGHT AT the crown apex!
+  const backUpperCount = 12;
+  for (let i = 0; i < backUpperCount; i++) {
+    const u = i / (backUpperCount - 1);
+    const thTip = wrapAngle(1.52 + u * ((Math.PI * 2) - 1.52 * 2));
+    const thRoot = wrapAngle(thTip - 0.26);
+    const altScallop = i % 2 === 0 ? -0.005 : 0.005;
+    const yTip = 0.164 + Math.sin(u * Math.PI) * 0.014 + altScallop;
+    const th1 = wrapAngle(thRoot + wrapAngle(thTip - thRoot) * 0.28);
+    const th2 = wrapAngle(thRoot + wrapAngle(thTip - thRoot) * 0.65);
+    addSheet(
+      slot,
+      mat,
+      `Ref31_Back_Upper_${i}`,
+      {
+        points: [
+          [Math.sin(thRoot) * 0.009, 0.280, -0.015 + Math.cos(thRoot) * 0.009],
+          skullPt(th1, 0.266, 0.0068),
+          skullPt(th2, 0.228, 0.0086),
+          skullPt(thTip, yTip, 0.0076),
+        ],
+        wRoot: 0.011,
+        wBelly: 0.0235,
+        wTip: 0.0005,
+        tRoot: 0.0020,
+        tBelly: 0.0025,
+        tTip: 0.0003,
+        bellyPos: 0.44,
+        tipExp: 1.36,
+        outStart: [Math.sin(thRoot) * 0.55, 0.82, Math.cos(thRoot) * 0.55],
+        outEnd: [Math.sin(thTip) * 0.96, 0.14, Math.cos(thTip) * 0.96],
+        edgePinch: 0.72,
+        outerRidge: 0.24,
+        innerFlatten: 0.76,
+        rootTuck: true,
+        lengthSegments: 22,
+        radialSegments: 14,
+      },
+      v,
+    );
+  }
+
+  // Crown apex whorl seal (8 overlapping small top petals covering exact center vertex cleanly)
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const thTip = wrapAngle(a + 0.28);
+    const midTh = wrapAngle(a + 0.14);
+    addSheet(
+      slot,
+      mat,
+      `Ref31_CrownWhorl_${i}`,
+      {
+        points: [
+          [Math.sin(a) * 0.004, 0.282, -0.015 + Math.cos(a) * 0.004],
+          skullPt(midTh, 0.268, 0.0082),
+          skullPt(thTip, 0.232, 0.0078),
+        ],
+        wRoot: 0.009,
+        wBelly: 0.0165,
+        wTip: 0.0005,
+        tRoot: 0.0018,
+        tBelly: 0.0022,
+        tTip: 0.0003,
+        bellyPos: 0.40,
+        outStart: [Math.sin(a) * 0.45, 0.88, Math.cos(a) * 0.45],
+        outEnd: [Math.sin(thTip) * 0.88, 0.46, Math.cos(thTip) * 0.88],
+        edgePinch: 0.72,
+        outerRidge: 0.24,
+        innerFlatten: 0.76,
+        rootTuck: true,
+        lengthSegments: 16,
+        radialSegments: 12,
+      },
+      v,
+    );
+  }
+
+  // Top-center flat wide seam bridge sheets covering the vertex cleanly (flat leaf, zero banana bulge!)
   addSheet(
     slot,
     mat,
     'Ref31_CrownBridge_Front',
     {
       points: [
-        [0.054, 0.246, 0.036],
-        [0.014, 0.268, 0.044],
-        [-0.036, 0.272, 0.038],
-        [-0.076, 0.258, 0.022],
+        [0.056, 0.246, 0.036],
+        [0.014, 0.266, 0.044],
+        [-0.036, 0.270, 0.038],
+        [-0.078, 0.256, 0.022],
       ],
-      wRoot: 0.015,
-      wBelly: 0.0175,
-      tRoot: 0.0085,
-      tBelly: 0.0098,
-      bellyPos: 0.38,
+      wRoot: 0.017,
+      wBelly: 0.022,
+      tRoot: 0.0028,
+      tBelly: 0.0036,
+      bellyPos: 0.42,
       tipExp: 1.36,
-      outStart: [0.35, 0.78, 0.52],
-      outEnd: [-0.45, 0.76, 0.46],
-      edgePinch: 0.48,
-      outerRidge: 0.16,
-      innerFlatten: 0.42,
+      outStart: [0.35, 0.80, 0.48],
+      outEnd: [-0.45, 0.78, 0.44],
+      edgePinch: 0.72,
+      outerRidge: 0.22,
+      innerFlatten: 0.74,
       lengthSegments: 20,
-      radialSegments: 16,
+      radialSegments: 14,
     },
     v,
   );
@@ -1114,24 +1361,24 @@ export function buildRef31AsymSweptSpikes(
     'Ref31_CrownBridge_Back',
     {
       points: [
-        [0.048, 0.250, -0.018],
-        [0.008, 0.274, -0.022],
-        [-0.042, 0.272, -0.032],
-        [-0.084, 0.256, -0.044],
+        [0.050, 0.250, -0.018],
+        [0.008, 0.272, -0.022],
+        [-0.042, 0.270, -0.032],
+        [-0.086, 0.254, -0.044],
       ],
-      wRoot: 0.016,
-      wBelly: 0.018,
-      tRoot: 0.0085,
-      tBelly: 0.0098,
-      bellyPos: 0.38,
+      wRoot: 0.018,
+      wBelly: 0.023,
+      tRoot: 0.0028,
+      tBelly: 0.0036,
+      bellyPos: 0.42,
       tipExp: 1.36,
-      outStart: [0.28, 0.90, -0.32],
-      outEnd: [-0.48, 0.80, -0.36],
-      edgePinch: 0.48,
-      outerRidge: 0.16,
-      innerFlatten: 0.42,
+      outStart: [0.28, 0.92, -0.28],
+      outEnd: [-0.48, 0.82, -0.32],
+      edgePinch: 0.72,
+      outerRidge: 0.22,
+      innerFlatten: 0.74,
       lengthSegments: 20,
-      radialSegments: 16,
+      radialSegments: 14,
     },
     v,
   );

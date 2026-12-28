@@ -4,6 +4,8 @@ import { CharacterMaterialSet } from './materials';
 import { createSculptedHairLock, HairLockOptions } from './geometryUtils';
 import { addCurlyStrandCluster, addFeatheredStrandCluster } from './strandClusters';
 import { buildRef31AsymSweptSpikes } from './ref31HairSheetBuilder';
+import { buildRef32To39FrontHair } from './ref32To39HairSheetBuilders';
+import { buildRef40To52FrontHair } from './ref40To52HairSheetBuilders';
 
 const SKULL_REF = [
   { y: 0.040, rx: 0.086, rz: 0.095, oz: -0.002 },
@@ -2144,6 +2146,9 @@ export function buildRefCollectionFrontHair(
     }
 
     default:
-      return false;
+      return (
+        buildRef32To39FrontHair(slot, hair, mats) ||
+        buildRef40To52FrontHair(slot, hair, mats)
+      );
   }
 }

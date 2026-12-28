@@ -1010,7 +1010,7 @@ export function HairPanel({
                 <SectionTitle
                   title={
                     group === 'ref30'
-                      ? t('Reference Hairstyles (#01–#31)', 'Koleksi Model Rambut (#01–#31)')
+                      ? t('Reference Hairstyles (#01–#52)', 'Koleksi Model Rambut (#01–#52)')
                       : group === 'male'
                         ? t('Male Hairstyles', 'Gaya Rambut Pria')
                         : t('Female Hairstyles', 'Gaya Rambut Wanita')
@@ -1167,6 +1167,27 @@ export function HairPanel({
               { id: 'ref_29_a_line_center_bob', label: t('#29 A-Line Center Bob', '#29 Bob Belah A-Line') },
               { id: 'ref_30_hime_blunt_bob', label: t('#30 Hime Blunt Bob', '#30 Hime Poni Rata') },
               { id: 'ref_31_asym_swept_spikes', label: t('#31 Asym Swept Crest', '#31 Spike Asimetris') },
+              { id: 'ref_32_layered_swept_short', label: t('#32 Layered Swept Short', '#32 Pendek Berlapis') },
+              { id: 'ref_33_spiky_high_bun', label: t('#33 Spiky High Bun', '#33 Sanggul Spike') },
+              { id: 'ref_34_long_layered_feather', label: t('#34 Long Layered Feather', '#34 Panjang Feathered') },
+              { id: 'ref_35_soft_side_part', label: t('#35 Soft Side Part', '#35 Belah Samping') },
+              { id: 'ref_36_curtain_middle_part', label: t('#36 Curtain Middle Part', '#36 Belah Tengah Tirai') },
+              { id: 'ref_37_spiky_crown_updo', label: t('#37 Spiky Crown Updo', '#37 Spike Mahkota') },
+              { id: 'ref_38_elegant_top_bun', label: t('#38 Elegant Top Bun', '#38 Sanggul Elegan') },
+              { id: 'ref_39_heavy_curtain_bob', label: t('#39 Heavy Curtain Bob', '#39 Bob Tirai Berat') },
+              { id: 'ref_40_shaggy_ahoge_crop', label: t('#40 Shaggy Ahoge Crop', '#40 Shaggy Ahoge') },
+              { id: 'ref_41_dramatic_twintails', label: t('#41 Dramatic Twintails', '#41 Kuncir Dua Panjang') },
+              { id: 'ref_42_cyan_boy_crop', label: t('#42 Swept Boy Crop', '#42 Cowok Poni Miring') },
+              { id: 'ref_43_side_ponytail_bob', label: t('#43 Side Ponytail Bob', '#43 Bob Kuncir Samping') },
+              { id: 'ref_44_blonde_shaggy_long', label: t('#44 Shaggy Long', '#44 Panjang Shaggy') },
+              { id: 'ref_45_straight_hime_long', label: t('#45 Straight Hime Long', '#45 Panjang Lurus Hime') },
+              { id: 'ref_46_silky_straight_long', label: t('#46 Silky Straight Long', '#46 Panjang Halus') },
+              { id: 'ref_47_swept_side_pomp', label: t('#47 Swept Side Pomp', '#47 Jambul Miring Rapi') },
+              { id: 'ref_48_blue_leaf_crop', label: t('#48 Leaf-Shingle Crop', '#48 Mangkok Daun') },
+              { id: 'ref_49_braided_crown_bun', label: t('#49 High Ball Bun', '#49 Sanggul Bola Tinggi') },
+              { id: 'ref_50_airy_low_twintails', label: t('#50 Airy Low Twintails', '#50 Kuncir Dua Rendah') },
+              { id: 'ref_51_windswept_blonde', label: t('#51 Windswept Spikes', '#51 Spike Angin Pirang') },
+              { id: 'ref_52_petal_layered_bob', label: t('#52 Petal Layered Bob', '#52 Bob Kelopak Daun') },
               { id: 'male_parted_center', label: 'Belah 2 (Center)' },
               { id: 'male_vegeta_front', label: 'Vegeta Peak' },
               { id: 'male_side_part', label: 'Belah Miring (7:3)' },
