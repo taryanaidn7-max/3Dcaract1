@@ -107,19 +107,96 @@ function dampVec3(
   euler.z = THREE.MathUtils.damp(euler.z, target[2], lambda, dt);
 }
 
-/**
- * Evaluates procedural skeletal animation for the shared HumanoidRig,
- * including Dummy 13 articulated joints (UpperChest, Fingers, Thumb, Toes),
- * optional manual joint angle overrides, and natural secondary hair motion.
- */
-export function updateRigAnimation(
+export function getArticulatedBone(rig: HumanoidRig, id: ArticulatedJointId): THREE.Bone {
+  switch (id) {
+    case 'Hips': return rig.hips;
+    case 'Spine': return rig.spine;
+    case 'Chest': return rig.chest;
+    case 'UpperChest': return rig.upperChest;
+    case 'Neck': return rig.neck;
+    case 'Head': return rig.head;
+    case 'LeftShoulder': return rig.leftShoulder;
+    case 'LeftUpperArm': return rig.leftUpperArm;
+    case 'LeftLowerArm': return rig.leftLowerArm;
+    case 'LeftHand': return rig.leftHand;
+    case 'LeftFingers': return rig.leftFingers;
+    case 'LeftFingersMid': return rig.leftFingersMid;
+    case 'LeftFingersDistal': return rig.leftFingersDistal;
+    case 'LeftThumb': return rig.leftThumb;
+    case 'LeftThumbMid': return rig.leftThumbMid;
+    case 'RightShoulder': return rig.rightShoulder;
+    case 'RightUpperArm': return rig.rightUpperArm;
+    case 'RightLowerArm': return rig.rightLowerArm;
+    case 'RightHand': return rig.rightHand;
+    case 'RightFingers': return rig.rightFingers;
+    case 'RightFingersMid': return rig.rightFingersMid;
+    case 'RightFingersDistal': return rig.rightFingersDistal;
+    case 'RightThumb': return rig.rightThumb;
+    case 'RightThumbMid': return rig.rightThumbMid;
+    case 'LeftUpperLeg': return rig.leftUpperLeg;
+    case 'LeftLowerLeg': return rig.leftLowerLeg;
+    case 'LeftFoot': return rig.leftFoot;
+    case 'LeftToe': return rig.leftToe;
+    case 'RightUpperLeg': return rig.rightUpperLeg;
+    case 'RightLowerLeg': return rig.rightLowerLeg;
+    case 'RightFoot': return rig.rightFoot;
+    case 'RightToe': return rig.rightToe;
+  }
+}
+
+function getTargetRotForJoint(p: BoneTargetPose, id: ArticulatedJointId): [number, number, number] {
+  switch (id) {
+    case 'Hips': return p.hipsRot;
+    case 'Spine': return p.spineRot;
+    case 'Chest': return p.chestRot;
+    case 'UpperChest': return p.upperChestRot;
+    case 'Neck': return p.neckRot;
+    case 'Head': return p.headRot;
+    case 'LeftShoulder': return p.lShoulderRot;
+    case 'LeftUpperArm': return p.lUpperArmRot;
+    case 'LeftLowerArm': return p.lLowerArmRot;
+    case 'LeftHand': return p.lHandRot;
+    case 'LeftFingers': return p.lFingersRot;
+    case 'LeftFingersMid': return p.lFingersMidRot;
+    case 'LeftFingersDistal': return p.lFingersDistalRot;
+    case 'LeftThumb': return p.lThumbRot;
+    case 'LeftThumbMid': return p.lThumbMidRot;
+    case 'RightShoulder': return p.rShoulderRot;
+    case 'RightUpperArm': return p.rUpperArmRot;
+    case 'RightLowerArm': return p.rLowerArmRot;
+    case 'RightHand': return p.rHandRot;
+    case 'RightFingers': return p.rFingersRot;
+    case 'RightFingersMid': return p.rFingersMidRot;
+    case 'RightFingersDistal': return p.rFingersDistalRot;
+    case 'RightThumb': return p.rThumbRot;
+    case 'RightThumbMid': return p.rThumbMidRot;
+    case 'LeftUpperLeg': return p.lUpperLegRot;
+    case 'LeftLowerLeg': return p.lLowerLegRot;
+    case 'LeftFoot': return p.lFootRot;
+    case 'LeftToe': return p.lToeRot;
+    case 'RightUpperLeg': return p.rUpperLegRot;
+    case 'RightLowerLeg': return p.rLowerLegRot;
+    case 'RightFoot': return p.rFootRot;
+    case 'RightToe': return p.rToeRot;
+  }
+}
+
+export function getBaseJointRotation(
   rig: HumanoidRig,
   animId: AnimationId,
   time: number,
-  dt: number,
-  blendSpeed = 10,
-  jointOverrides?: JointPoseOverrides,
-): void {
+  jointId: ArticulatedJointId,
+): [number, number, number] {
+  const p = computePoseTargets(rig, animId, time);
+  const r = getTargetRotForJoint(p, jointId);
+  return [r[0], r[1], r[2]];
+}
+
+function computePoseTargets(
+  rig: HumanoidRig,
+  animId: AnimationId,
+  time: number,
+): BoneTargetPose {
   const p = makeNeutralPose(rig.baseHipsY);
   const s = Math.sin;
   const c = Math.cos;
@@ -162,163 +239,196 @@ export function updateRigAnimation(
     p.rUpperArmRot = [0, 0, -Math.PI * 0.5];
     p.hairBackRot = [0.02, 0, 0];
   } else if (animId === 'action_standby') {
-    // Recreates "04. ACTION / STANDBY" confident hand-on-hip pose from Reference Image 3 & 4!
+    // Grounded confident hand-on-hip pose with natural finger curls
     const breath = s(time * 2.0);
-    p.hipsPosY = rig.baseHipsY - 0.016 + breath * 0.004;
-    p.hipsRot = [0.02, 0.14, 0.06];
-    p.spineRot = [0, -0.06, -0.04];
-    p.chestRot = [0.02 + breath * 0.018, -0.08, -0.03];
-    p.headRot = [0.03, -0.10, -0.08];
+    p.hipsPosY = rig.baseHipsY - 0.004 + breath * 0.003;
+    p.hipsRot = [0.02, 0.14, 0.05];
+    p.spineRot = [0, -0.06, -0.03];
+    p.chestRot = [0.02 + breath * 0.015, -0.08, -0.03];
+    p.headRot = [0.02, -0.10, -0.07];
 
-    // Right hand (viewer left) resting on hip!
+    // Right hand resting cleanly on hip
     p.rUpperArmRot = [-0.14, 0.12, -0.78];
-    p.rLowerArmRot = [-0.35, 0.25, 1.52];
-    p.rHandRot = [0, 0, -0.45];
+    p.rLowerArmRot = [-0.34, 0.24, 1.50];
+    p.rHandRot = [0.04, 0, -0.44];
+    p.rFingersRot = [0, 0, 0.34];
+    p.rFingersMidRot = [0, 0, 0.26];
+    p.rFingersDistalRot = [0, 0, 0.18];
 
     // Left arm relaxed gently outward
-    p.lUpperArmRot = [0.06, 0, 0.44 + breath * 0.02];
+    p.lUpperArmRot = [0.06, 0, 0.42 + breath * 0.018];
     p.lLowerArmRot = [-0.12, 0, -0.06];
-    p.lHandRot = [0.05, 0, 0.14];
+    p.lHandRot = [0.04, 0, 0.12];
+    p.lFingersRot = [0, 0, -0.18];
+    p.lFingersMidRot = [0, 0, -0.14];
 
-    // Weight shifted onto right leg, left leg stepped subtly out
-    p.rUpperLegRot = [-0.04, 0.05, -0.04];
-    p.rLowerLegRot = [0.06, 0, 0];
-    p.lUpperLegRot = [-0.08, -0.08, 0.16];
-    p.lLowerLegRot = [0.10, 0, -0.08];
+    // Weight grounded firmly on right leg, left leg stepped subtly out
+    p.rUpperLegRot = [-0.03, 0.05, -0.04];
+    p.rLowerLegRot = [0.05, 0, 0];
+    p.rFootRot = [-0.02, 0, 0.04];
+    p.lUpperLegRot = [-0.07, -0.08, 0.14];
+    p.lLowerLegRot = [0.09, 0, -0.05];
     p.lFootRot = [-0.02, 0, -0.08];
 
-    p.hairBackRot = [0.05 + breath * 0.018, 0.04, 0.06];
+    p.hairBackRot = [0.04 + breath * 0.016, 0.04, 0.05];
     p.hairSideLRot = [0.02, 0, 0.04];
     p.hairSideRRot = [0.02, 0, 0.05];
   } else if (animId === 'pose_cute_tilt') {
-    // Sweet anime doll pose: gentle head tilt, hands softly clasped in front
+    // Sweet anime doll pose: gentle head tilt, hands softly clasped clear of torso
     const breath = s(time * 2.0) * 0.6;
-    p.hipsPosY = rig.baseHipsY - 0.012 + breath * 0.003;
+    p.hipsPosY = rig.baseHipsY - 0.004 + breath * 0.003;
     p.hipsRot = [0.02, -0.06, -0.03];
-    p.chestRot = [0.02 + breath * 0.015, 0.06, 0.04];
+    p.chestRot = [0.02 + breath * 0.014, 0.06, 0.04];
     p.headRot = [0.04, -0.06, 0.16];
 
-    p.lUpperArmRot = [-0.24, 0.10, 0.24];
-    p.rUpperArmRot = [-0.24, -0.10, -0.24];
-    p.lLowerArmRot = [-0.68, 0, -0.40];
-    p.rLowerArmRot = [-0.68, 0, 0.40];
-    p.lHandRot = [0.08, 0, -0.18];
-    p.rHandRot = [0.08, 0, 0.18];
+    p.lUpperArmRot = [-0.36, 0.12, 0.24];
+    p.rUpperArmRot = [-0.36, -0.12, -0.24];
+    p.lLowerArmRot = [-0.72, 0, -0.34];
+    p.rLowerArmRot = [-0.72, 0, 0.34];
+    p.lHandRot = [0.06, 0.14, -0.18];
+    p.rHandRot = [0.06, -0.14, 0.18];
+    p.lFingersRot = [0, 0, -0.26];
+    p.lFingersMidRot = [0, 0, -0.20];
+    p.rFingersRot = [0, 0, 0.26];
+    p.rFingersMidRot = [0, 0, 0.20];
 
     p.lUpperLegRot = [-0.04, -0.06, 0.04];
-    p.rUpperLegRot = [-0.05, 0.06, -0.04];
-    p.lLowerLegRot = [0.08, 0, 0];
-    p.rLowerLegRot = [0.08, 0, 0];
+    p.rUpperLegRot = [-0.04, 0.06, -0.04];
+    p.lLowerLegRot = [0.07, 0, 0];
+    p.rLowerLegRot = [0.07, 0, 0];
+    p.lFootRot = [-0.03, 0, -0.04];
+    p.rFootRot = [-0.03, 0, 0.04];
 
-    p.hairBackRot = [0.04 + breath * 0.015, 0, -0.10];
+    p.hairBackRot = [0.04 + breath * 0.014, 0, -0.10];
     p.hairSideLRot = [0.02, 0, -0.08];
     p.hairSideRRot = [0.02, 0, -0.08];
   } else if (animId === 'pose_hands_behind') {
-    // Charming anime lean with hands tucked neatly behind waist
+    // Charming lean with forearms cleanly folded behind the lower back (zero hip clipping)
     const breath = s(time * 1.9) * 0.6;
-    p.hipsPosY = rig.baseHipsY - 0.010 + breath * 0.003;
-    p.hipsRot = [0.03, 0.06, 0.02];
-    p.spineRot = [0.07, -0.04, 0];
-    p.chestRot = [0.06 + breath * 0.015, -0.05, -0.02];
-    p.headRot = [-0.11, 0.08, -0.11];
+    p.hipsPosY = rig.baseHipsY - 0.003 + breath * 0.002;
+    p.hipsRot = [0.03, 0.05, 0.02];
+    p.spineRot = [0.08, -0.04, 0];
+    p.chestRot = [0.06 + breath * 0.014, -0.04, -0.02];
+    p.headRot = [-0.11, 0.08, -0.10];
 
-    p.lUpperArmRot = [0.34, -0.16, 0.22];
-    p.rUpperArmRot = [0.34, 0.16, -0.22];
-    p.lLowerArmRot = [-0.62, 0, -0.54];
-    p.rLowerArmRot = [-0.62, 0, 0.54];
+    p.lUpperArmRot = [0.44, -0.20, 0.34];
+    p.rUpperArmRot = [0.44, 0.20, -0.34];
+    p.lLowerArmRot = [0.10, 0, -0.94];
+    p.rLowerArmRot = [0.10, 0, 0.94];
+    p.lHandRot = [0.05, -0.12, -0.14];
+    p.rHandRot = [0.05, 0.12, 0.14];
+    p.lFingersRot = [0, 0, -0.28];
+    p.rFingersRot = [0, 0, 0.28];
 
-    p.lUpperLegRot = [-0.04, -0.04, 0.05];
-    p.rUpperLegRot = [0.04, 0.05, -0.04];
-    p.lLowerLegRot = [0.06, 0, 0];
+    p.lUpperLegRot = [-0.03, -0.04, 0.04];
+    p.rUpperLegRot = [0.03, 0.05, -0.04];
+    p.lLowerLegRot = [0.05, 0, 0];
+    p.rLowerLegRot = [0.02, 0, 0];
+    p.lFootRot = [-0.02, 0, -0.04];
+    p.rFootRot = [-0.03, 0, 0.04];
 
     p.hairBackRot = [0.12 + breath * 0.015, 0, 0.06];
     p.hairSideLRot = [0.06, 0, 0.04];
     p.hairSideRRot = [0.06, 0, 0.04];
   } else if (animId === 'pose_model') {
-    // Editorial runway contrapposto pose highlighting hip S-curve
+    // Grounded editorial runway contrapposto pose highlighting hip S-curve
     const breath = s(time * 1.9) * 0.6;
-    p.hipsPosY = rig.baseHipsY - 0.020 + breath * 0.003;
-    p.hipsRot = [0.02, -0.22, -0.08];
-    p.spineRot = [0, 0.10, 0.06];
-    p.chestRot = [0.01 + breath * 0.015, 0.12, 0.04];
+    p.hipsPosY = rig.baseHipsY - 0.005 + breath * 0.003;
+    p.hipsRot = [0.02, -0.22, -0.07];
+    p.spineRot = [0, 0.10, 0.05];
+    p.chestRot = [0.01 + breath * 0.014, 0.12, 0.04];
     p.headRot = [0.02, 0.14, -0.05];
 
     // Left hand resting confidently on hip
     p.lUpperArmRot = [-0.12, -0.10, 0.76];
     p.lLowerArmRot = [-0.32, -0.22, -1.48];
-    p.lHandRot = [0, 0, 0.42];
+    p.lHandRot = [0.04, 0, 0.42];
+    p.lFingersRot = [0, 0, -0.34];
+    p.lFingersMidRot = [0, 0, -0.24];
 
     // Right arm gliding down gracefully
     p.rUpperArmRot = [0.08, 0, -0.24];
     p.rLowerArmRot = [-0.14, 0, 0.06];
     p.rHandRot = [0.06, 0, -0.10];
+    p.rFingersRot = [0, 0, 0.20];
+    p.rFingersMidRot = [0, 0, 0.16];
 
-    // Contrapposto legs: left leg straight weight-bearing, right leg slightly forward & bent
-    p.lUpperLegRot = [0.04, -0.06, 0.05];
+    // Contrapposto legs grounded flush on Y = 0
+    p.lUpperLegRot = [0.02, -0.06, 0.05];
     p.lLowerLegRot = [0.04, 0, 0];
+    p.lFootRot = [-0.04, 0, -0.04];
     p.rUpperLegRot = [-0.22, 0.14, -0.06];
     p.rLowerLegRot = [0.28, 0, 0];
-    p.rFootRot = [-0.06, 0, 0];
+    p.rFootRot = [-0.06, 0, 0.04];
 
-    p.hairBackRot = [0.05 + breath * 0.015, -0.06, 0.04];
+    p.hairBackRot = [0.05 + breath * 0.014, -0.06, 0.04];
     p.hairSideLRot = [0.02, 0, 0.03];
     p.hairSideRRot = [0.02, 0, 0.03];
   } else if (animId === 'pose_cheerful') {
-    // Cheerful greeting pose with raised arm and playful leg lift
+    // Cheerful grounded greeting pose with raised arm and playful leg lift
     const breath = s(time * 2.2) * 0.6;
-    p.hipsPosY = rig.baseHipsY - 0.010 + breath * 0.004;
-    p.hipsRot = [0.02, -0.10, 0.05];
-    p.chestRot = [0.01 + breath * 0.016, 0.08, -0.06];
+    p.hipsPosY = rig.baseHipsY - 0.002 + breath * 0.003;
+    p.hipsRot = [0.02, -0.10, 0.04];
+    p.chestRot = [0.01 + breath * 0.015, 0.08, -0.05];
     p.headRot = [0.02, 0.06, 0.14];
 
-    // Left arm raised cheerfully in a natural V-bend with palm facing forward
+    // Left arm raised cheerfully in a natural V-bend with open palm facing forward
     p.lUpperArmRot = [-0.20, 0.10, 1.18];
     p.lLowerArmRot = [-0.12, 0, 1.48];
     p.lHandRot = [0, 1.40, 0.06];
 
-    p.rUpperArmRot = [0.06, 0, -0.48];
+    p.rUpperArmRot = [0.06, 0, -0.46];
     p.rLowerArmRot = [-0.36, 0, 0.22];
+    p.rFingersRot = [0, 0, 0.30];
+    p.rFingersMidRot = [0, 0, 0.22];
 
-    p.rUpperLegRot = [-0.03, 0.04, -0.03];
+    p.rUpperLegRot = [-0.02, 0.04, -0.03];
+    p.rFootRot = [0.02, 0, 0.03];
     p.lUpperLegRot = [0.06, -0.06, 0.12];
     p.lLowerLegRot = [0.68, 0, 0];
     p.lFootRot = [0.26, 0, 0];
 
-    p.hairBackRot = [0.08 + breath * 0.02, -0.05, -0.10];
+    p.hairBackRot = [0.08 + breath * 0.018, -0.05, -0.10];
     p.hairSideLRot = [0.03, 0, -0.08];
     p.hairSideRRot = [0.03, 0, -0.08];
   } else if (animId === 'pose_shy') {
-    // Coy / shy anime doll stance with hands lifted softly near chest
+    // Coy / shy grounded stance with hands lifted softly near chest
     const breath = s(time * 1.9) * 0.6;
-    p.hipsPosY = rig.baseHipsY - 0.014 + breath * 0.003;
+    p.hipsPosY = rig.baseHipsY - 0.005 + breath * 0.003;
     p.hipsRot = [0.02, 0.08, -0.02];
-    p.chestRot = [0.04 + breath * 0.015, -0.06, 0.02];
+    p.chestRot = [0.04 + breath * 0.014, -0.06, 0.02];
     p.headRot = [0.11, -0.10, 0.11];
 
     p.lShoulderRot = [0, 0.08, 0];
     p.rShoulderRot = [0, -0.08, 0];
-    p.lUpperArmRot = [-0.28, 0, 0.22];
-    p.rUpperArmRot = [-0.28, 0, -0.22];
-    p.lLowerArmRot = [-1.14, 0, -0.26];
-    p.rLowerArmRot = [-1.14, 0, 0.26];
+    p.lUpperArmRot = [-0.30, 0, 0.22];
+    p.rUpperArmRot = [-0.30, 0, -0.22];
+    p.lLowerArmRot = [-1.14, 0, -0.24];
+    p.rLowerArmRot = [-1.14, 0, 0.24];
     p.lHandRot = [0.22, 0, -0.14];
     p.rHandRot = [0.22, 0, 0.14];
+    p.lFingersRot = [0, 0, -0.34];
+    p.lFingersMidRot = [0, 0, -0.26];
+    p.rFingersRot = [0, 0, 0.34];
+    p.rFingersMidRot = [0, 0, 0.26];
 
-    p.lUpperLegRot = [-0.05, -0.09, 0.04];
-    p.rUpperLegRot = [-0.05, 0.09, -0.04];
-    p.lLowerLegRot = [0.10, 0, 0];
-    p.rLowerLegRot = [0.10, 0, 0];
+    p.lUpperLegRot = [-0.04, -0.12, 0.03];
+    p.rUpperLegRot = [-0.04, 0.12, -0.03];
+    p.lLowerLegRot = [0.09, 0, 0];
+    p.rLowerLegRot = [0.09, 0, 0];
+    p.lFootRot = [-0.04, 0, -0.02];
+    p.rFootRot = [-0.04, 0, 0.02];
 
-    p.hairBackRot = [0.07 + breath * 0.015, 0, -0.07];
+    p.hairBackRot = [0.07 + breath * 0.014, 0, -0.07];
     p.hairSideLRot = [0.04, 0, -0.06];
     p.hairSideRRot = [0.04, 0, -0.06];
   } else if (animId === 'pose_curtsy') {
-    // Graceful anime greeting / curtsy pose
+    // Graceful grounded curtsy pose (fixed 4cm floor sink)
     const breath = s(time * 1.8) * 0.6;
-    p.hipsPosY = rig.baseHipsY - 0.072 + breath * 0.003;
+    p.hipsPosY = rig.baseHipsY - 0.032 + breath * 0.002;
     p.hipsRot = [0.06, 0.10, 0.02];
     p.spineRot = [0.08, -0.05, 0];
-    p.chestRot = [0.08 + breath * 0.015, -0.05, -0.02];
+    p.chestRot = [0.08 + breath * 0.014, -0.05, -0.02];
     p.headRot = [-0.10, 0.06, -0.08];
 
     p.lUpperArmRot = [-0.14, 0, 0.56];
@@ -327,13 +437,15 @@ export function updateRigAnimation(
     p.rLowerArmRot = [-0.46, 0, 0.18];
     p.lHandRot = [0.08, 0, 0.22];
     p.rHandRot = [0.08, 0, -0.22];
+    p.lFingersRot = [0, 0, -0.22];
+    p.rFingersRot = [0, 0, 0.22];
 
     p.lUpperLegRot = [-0.34, 0.08, 0.06];
     p.lLowerLegRot = [0.56, 0, 0];
     p.lFootRot = [-0.20, 0, 0];
 
     p.rUpperLegRot = [0.20, -0.14, 0.10];
-    p.rLowerLegRot = [0.52, 0, 0];
+    p.rLowerLegRot = [0.46, 0, 0];
     p.rFootRot = [0.16, 0, 0];
 
     p.hairBackRot = [0.14 + breath * 0.015, 0.04, 0.05];
@@ -482,7 +594,7 @@ export function updateRigAnimation(
     p.hairSideRRot = [0.08, 0, -groove * 0.18];
   } else if (animId === 'sitting') {
     const breath = s(time * 1.9);
-    p.hipsPosY = rig.baseHipsY - 0.34;
+    p.hipsPosY = rig.baseHipsY - 0.328;
     p.hipsPosZ = -0.05;
     p.hipsRot = [-0.08, 0, 0];
     p.spineRot = [0.06, 0, 0];
@@ -883,11 +995,11 @@ export function updateRigAnimation(
     p.lFingersMidRot = [0, 0, -0.20];
     p.lFingersDistalRot = [0, 0, -0.14];
 
-    // Deep bent right leg planted flat, left leg swept back on flexed toe hinge
+    // Deep bent right leg planted flat on Y = 0, left leg swept back on flexed toe hinge
     p.rUpperLegRot = [-1.52, -0.22, -0.14];
     p.rLowerLegRot = [1.56, 0, 0];
-    p.rFootRot = [-0.24, 0, 0.06];
-    p.rToeRot = [0.10, 0, 0];
+    p.rFootRot = [-0.04, 0, 0.06];
+    p.rToeRot = [0.06, 0, 0];
 
     p.lUpperLegRot = [0.32, 0.18, 0.18];
     p.lLowerLegRot = [1.08, 0, 0];
@@ -898,8 +1010,8 @@ export function updateRigAnimation(
     p.hairSideLRot = [0.18, 0, -0.05];
     p.hairSideRRot = [0.18, 0, 0.05];
   } else if (animId === 'pose_sprint_start') {
-    // Dynamic Dummy 13 sprinter ready lunge with flexed toes and curled gripping hands
-    p.hipsPosY = rig.baseHipsY - 0.16;
+    // Dynamic grounded sprinter ready lunge with flexed back toes and curled gripping hands
+    p.hipsPosY = rig.baseHipsY - 0.214;
     p.hipsRot = [0.24, 0.16, 0];
     p.spineRot = [0.24, -0.12, 0];
     p.chestRot = [0.18, -0.10, 0];
@@ -937,9 +1049,9 @@ export function updateRigAnimation(
 
     p.hairBackRot = [0.32, 0, 0];
   } else if (animId === 'pose_martial_guard') {
-    // Articulated Dummy 13 fighter guard with clenched fists and twisted upper torso
+    // Grounded fighter guard with clenched fists and twisted upper torso
     const breath = s(time * 2.4) * 0.5;
-    p.hipsPosY = rig.baseHipsY - 0.09 + breath * 0.008;
+    p.hipsPosY = rig.baseHipsY - 0.044 + breath * 0.005;
     p.hipsRot = [0.06, -0.34, 0];
     p.spineRot = [0.06, 0.16, 0];
     p.chestRot = [0.06 + breath * 0.02, 0.14, 0];
@@ -1018,8 +1130,8 @@ export function updateRigAnimation(
     p.hairSideLRot = [0.18, 0, -0.06];
     p.hairSideRRot = [0.18, 0, 0.06];
   } else if (animId === 'pose_relaxed_sit') {
-    // Casual seated Dummy 13 figure pose using Spine/Chest/UpperChest slouch and toe tilt
-    p.hipsPosY = rig.baseHipsY - 0.38;
+    // Casual seated figure pose with soles resting flush on Y = 0
+    p.hipsPosY = rig.baseHipsY - 0.328;
     p.hipsRot = [-0.14, 0, 0];
     p.spineRot = [0.16, 0.04, 0];
     p.chestRot = [0.12, 0.04, 0.03];
@@ -1043,68 +1155,321 @@ export function updateRigAnimation(
 
     p.lUpperLegRot = [-1.42, -0.10, 0.14];
     p.lLowerLegRot = [1.48, 0, 0];
-    p.lFootRot = [0.18, 0, 0];
-    p.lToeRot = [-0.18, 0, 0];
+    p.lFootRot = [-0.04, 0, 0];
+    p.lToeRot = [0.04, 0, 0];
 
     p.rUpperLegRot = [-1.36, 0.14, -0.12];
-    p.rLowerLegRot = [1.18, 0, 0];
-    p.rFootRot = [0.24, 0, 0];
-    p.rToeRot = [0.14, 0, 0];
+    p.rLowerLegRot = [1.22, 0, 0];
+    p.rFootRot = [0.14, 0, 0];
+    p.rToeRot = [0.10, 0, 0];
 
     p.hairBackRot = [0.16, 0, -0.04];
+  } else if (animId === 'pose_peace_sign') {
+    // Playful idol victory/peace pose: left hand raised near cheek, right hand on hip
+    const breath = s(time * 2.1) * 0.5;
+    p.hipsPosY = rig.baseHipsY - 0.005 + breath * 0.003;
+    p.hipsRot = [0.02, -0.12, -0.06];
+    p.spineRot = [0, 0.06, 0.04];
+    p.chestRot = [0.01 + breath * 0.014, 0.08, 0.04];
+    p.headRot = [0.02, 0.06, -0.14];
+
+    p.lUpperArmRot = [-0.42, 0.14, 1.02];
+    p.lLowerArmRot = [-0.52, 0, 1.62];
+    p.lHandRot = [0.08, 1.25, 0.08];
+    p.lFingersRot = [0, 0, -0.22];
+    p.lFingersMidRot = [0, 0, -0.18];
+
+    p.rUpperArmRot = [-0.14, 0.12, -0.76];
+    p.rLowerArmRot = [-0.34, 0.24, 1.48];
+    p.rHandRot = [0.04, 0, -0.44];
+    p.rFingersRot = [0, 0, 0.34];
+    p.rFingersMidRot = [0, 0, 0.26];
+
+    p.lUpperLegRot = [-0.03, -0.05, 0.05];
+    p.lLowerLegRot = [0.05, 0, 0];
+    p.lFootRot = [-0.02, 0, -0.05];
+    p.rUpperLegRot = [-0.08, 0.10, -0.14];
+    p.rLowerLegRot = [0.16, 0, 0];
+    p.rFootRot = [-0.06, 0, 0.08];
+
+    p.hairBackRot = [0.06 + breath * 0.015, 0.04, 0.09];
+    p.hairSideLRot = [0.03, 0, 0.06];
+    p.hairSideRRot = [0.03, 0, 0.07];
+  } else if (animId === 'pose_thinking') {
+    // Thoughtful anime pose: right hand under chin, left forearm cradling right elbow
+    const breath = s(time * 1.7) * 0.4;
+    p.hipsPosY = rig.baseHipsY - 0.004 + breath * 0.002;
+    p.hipsRot = [0.02, 0.08, 0.03];
+    p.spineRot = [0.02, -0.04, -0.02];
+    p.chestRot = [0.02 + breath * 0.012, -0.04, -0.02];
+    p.headRot = [0.06, 0.10, -0.15];
+
+    p.rUpperArmRot = [-0.72, 0.16, -0.26];
+    p.rLowerArmRot = [-1.42, 0.18, 0.34];
+    p.rHandRot = [-0.12, 0.18, -0.20];
+    p.rFingersRot = [0, 0, 0.42];
+    p.rFingersMidRot = [0, 0, 0.36];
+
+    p.lUpperArmRot = [-0.46, 0, 0.28];
+    p.lLowerArmRot = [-0.72, 0, -1.16];
+    p.lHandRot = [0.06, 0.10, -0.14];
+    p.lFingersRot = [0, 0, -0.24];
+
+    p.lUpperLegRot = [-0.03, -0.04, 0.04];
+    p.rUpperLegRot = [-0.05, 0.08, -0.08];
+    p.lLowerLegRot = [0.04, 0, 0];
+    p.rLowerLegRot = [0.09, 0, 0];
+    p.lFootRot = [-0.02, 0, -0.04];
+    p.rFootRot = [-0.04, 0, 0.06];
+
+    p.hairBackRot = [0.05 + breath * 0.012, 0, 0.08];
+    p.hairSideLRot = [0.03, 0, 0.06];
+    p.hairSideRRot = [0.03, 0, 0.06];
+  } else if (animId === 'pose_arms_crossed') {
+    // Cool confident arms-crossed anime stance (zero chest clipping)
+    const breath = s(time * 1.9) * 0.5;
+    p.hipsPosY = rig.baseHipsY - 0.004 + breath * 0.002;
+    p.hipsRot = [-0.02, -0.10, 0.02];
+    p.spineRot = [-0.03, 0.05, 0];
+    p.chestRot = [-0.04 + breath * 0.014, 0.06, -0.02];
+    p.headRot = [-0.04, 0.06, -0.04];
+
+    p.lUpperArmRot = [-0.62, 0.10, 0.26];
+    p.rUpperArmRot = [-0.52, -0.10, -0.26];
+    p.lLowerArmRot = [-0.62, 0, -1.32];
+    p.rLowerArmRot = [-0.46, 0, 1.32];
+    p.lHandRot = [0.08, 0.18, -0.10];
+    p.rHandRot = [0.08, -0.18, 0.10];
+    p.lFingersRot = [0, 0, -0.45];
+    p.lFingersMidRot = [0, 0, -0.35];
+    p.rFingersRot = [0, 0, 0.45];
+    p.rFingersMidRot = [0, 0, 0.35];
+
+    p.lUpperLegRot = [-0.03, 0.06, 0.09];
+    p.rUpperLegRot = [-0.03, -0.06, -0.09];
+    p.lLowerLegRot = [0.04, 0, 0];
+    p.rLowerLegRot = [0.04, 0, 0];
+    p.lFootRot = [-0.01, 0, -0.08];
+    p.rFootRot = [-0.01, 0, 0.08];
+
+    p.hairBackRot = [0.03 + breath * 0.012, 0, 0.03];
+  } else if (animId === 'pose_bow') {
+    // Polite grounded Japanese bow from hips & spine with neatly folded hands
+    const breath = s(time * 1.6) * 0.3;
+    p.hipsPosY = rig.baseHipsY - 0.008 + breath * 0.002;
+    p.hipsRot = [0.22, 0, 0];
+    p.spineRot = [0.24, 0, 0];
+    p.chestRot = [0.18 + breath * 0.01, 0, 0];
+    p.neckRot = [0.06, 0, 0];
+    p.headRot = [0.06, 0, 0];
+
+    p.lUpperArmRot = [-0.28, 0.08, 0.18];
+    p.rUpperArmRot = [-0.28, -0.08, -0.18];
+    p.lLowerArmRot = [-0.42, 0, -0.36];
+    p.rLowerArmRot = [-0.42, 0, 0.36];
+    p.lHandRot = [0.06, 0, -0.10];
+    p.rHandRot = [0.06, 0, 0.10];
+    p.lFingersRot = [0, 0, -0.18];
+    p.rFingersRot = [0, 0, 0.18];
+
+    p.lUpperLegRot = [-0.08, 0, 0.03];
+    p.rUpperLegRot = [-0.08, 0, -0.03];
+    p.lLowerLegRot = [0.16, 0, 0];
+    p.rLowerLegRot = [0.16, 0, 0];
+    p.lFootRot = [-0.08, 0, -0.03];
+    p.rFootRot = [-0.08, 0, 0.03];
+
+    p.hairBackRot = [0.28, 0, 0];
+    p.hairSideLRot = [0.18, 0, 0];
+    p.hairSideRRot = [0.18, 0, 0];
+  } else if (animId === 'pose_salute') {
+    // Crisp tall salute pose with right hand raised cleanly to temple/brow
+    const breath = s(time * 1.9) * 0.4;
+    p.hipsPosY = rig.baseHipsY - 0.002 + breath * 0.002;
+    p.chestRot = [-0.03 + breath * 0.012, -0.05, 0];
+    p.headRot = [-0.02, 0.04, 0.03];
+
+    p.rUpperArmRot = [-0.46, 0.10, -1.28];
+    p.rLowerArmRot = [-0.60, 0.24, 1.88];
+    p.rHandRot = [-0.14, -0.45, -0.16];
+    p.rFingersRot = [0, 0, 0.08];
+
+    p.lUpperArmRot = [0.02, 0, 0.12];
+    p.lLowerArmRot = [-0.08, 0, -0.04];
+    p.lFingersRot = [0, 0, -0.34];
+    p.lFingersMidRot = [0, 0, -0.26];
+
+    p.lUpperLegRot = [0, 0.05, 0.03];
+    p.rUpperLegRot = [0, -0.05, -0.03];
+    p.lFootRot = [0, 0, -0.03];
+    p.rFootRot = [0, 0, 0.03];
+
+    p.hairBackRot = [0.03 + breath * 0.012, 0, 0];
+  } else if (animId === 'pose_kneeling') {
+    // Graceful grounded seiza / kneeling anime pose with knees resting cleanly near Y = 0
+    const breath = s(time * 1.8) * 0.4;
+    p.hipsPosY = rig.baseHipsY - 0.404 + breath * 0.002;
+    p.hipsRot = [0.04, 0, 0];
+    p.spineRot = [-0.02, 0, 0];
+    p.chestRot = [breath * 0.012, 0, 0];
+    p.headRot = [0.02, 0, 0.04];
+
+    p.lUpperArmRot = [-0.16, 0, 0.24];
+    p.rUpperArmRot = [-0.16, 0, -0.24];
+    p.lLowerArmRot = [-0.46, 0, -0.22];
+    p.rLowerArmRot = [-0.46, 0, 0.22];
+    p.lHandRot = [0.18, 0, -0.10];
+    p.rHandRot = [0.18, 0, 0.10];
+    p.lFingersRot = [0, 0, -0.20];
+    p.rFingersRot = [0, 0, 0.20];
+
+    p.lUpperLegRot = [0.08, 0, 0.08];
+    p.rUpperLegRot = [0.08, 0, -0.08];
+    p.lLowerLegRot = [1.62, 0, 0];
+    p.rLowerLegRot = [1.62, 0, 0];
+    p.lFootRot = [0.95, 0, 0];
+    p.rFootRot = [0.95, 0, 0];
+
+    p.hairBackRot = [0.06 + breath * 0.012, 0, 0];
+  } else if (animId === 'pose_fashion_lookback') {
+    // Editorial 3/4 look-back over the shoulder with hip pop and graceful hand trail
+    const breath = s(time * 1.8) * 0.5;
+    p.hipsPosY = rig.baseHipsY - 0.004 + breath * 0.003;
+    p.hipsRot = [0.02, -0.44, -0.06];
+    p.spineRot = [0.02, 0.20, 0.04];
+    p.chestRot = [0.02 + breath * 0.014, 0.26, 0.03];
+    p.upperChestRot = [0, 0.12, 0];
+    p.headRot = [0.02, 0.36, -0.08];
+
+    p.lUpperArmRot = [-0.12, -0.10, 0.72];
+    p.lLowerArmRot = [-0.30, -0.22, -1.44];
+    p.lHandRot = [0.06, 0, 0.40];
+    p.lFingersRot = [0, 0, -0.32];
+
+    p.rUpperArmRot = [0.22, 0.10, -0.34];
+    p.rLowerArmRot = [-0.26, 0, 0.14];
+    p.rHandRot = [0.08, 0, -0.16];
+    p.rFingersRot = [0, 0, 0.20];
+
+    p.lUpperLegRot = [0.03, -0.06, 0.05];
+    p.lLowerLegRot = [0.04, 0, 0];
+    p.lFootRot = [-0.04, 0, -0.04];
+    p.rUpperLegRot = [-0.18, 0.14, -0.07];
+    p.rLowerLegRot = [0.24, 0, 0];
+    p.rFootRot = [-0.06, 0, 0.05];
+
+    p.hairBackRot = [0.08 + breath * 0.015, -0.14, 0.08];
+    p.hairSideLRot = [0.04, 0, 0.06];
+    p.hairSideRRot = [0.04, 0, 0.06];
+  } else if (animId === 'pose_hero_ready') {
+    // Confident heroic wide stance with clenched left fist and open commanding right hand
+    const breath = s(time * 2.0) * 0.5;
+    p.hipsPosY = rig.baseHipsY - 0.022 + breath * 0.004;
+    p.hipsRot = [0.04, -0.18, 0];
+    p.spineRot = [0.04, 0.10, 0];
+    p.chestRot = [0.02 + breath * 0.016, 0.12, 0];
+    p.upperChestRot = [0.02, 0.10, 0];
+    p.headRot = [-0.04, -0.06, 0];
+
+    p.lUpperArmRot = [0.18, 0.10, 0.34];
+    p.lLowerArmRot = [-0.72, 0, -0.18];
+    p.lFingersRot = [0, 0, -0.78];
+    p.lFingersMidRot = [0, 0, -0.62];
+    p.lFingersDistalRot = [0, 0, -0.40];
+    p.lThumbRot = [0.30, 0.20, -0.42];
+
+    p.rUpperArmRot = [-0.92, -0.18, -0.32];
+    p.rLowerArmRot = [-0.42, -0.16, 0.14];
+    p.rHandRot = [-0.24, -0.25, -0.10];
+    p.rFingersRot = [0, 0, 0.10];
+
+    p.lUpperLegRot = [-0.26, 0.14, 0.18];
+    p.lLowerLegRot = [0.36, 0, 0];
+    p.lFootRot = [-0.10, 0, -0.12];
+    p.rUpperLegRot = [0.18, -0.16, -0.18];
+    p.rLowerLegRot = [0.10, 0, 0];
+    p.rFootRot = [-0.24, 0, 0.12];
+
+    p.hairBackRot = [0.08 + breath * 0.015, -0.05, 0.04];
   } else if (animId === 'pose_custom_joint') {
-    // Pure neutral base pose driven directly by the user's Dummy 13 manual joint sliders
+    // Pure neutral base pose driven directly by the user's Dummy 13 manual joint controls
     p.lUpperArmRot = [0, 0, 0.26];
     p.rUpperArmRot = [0, 0, -0.26];
     p.hairBackRot = [0.02, 0, 0];
   }
 
+  return p;
+}
+
+/**
+ * Evaluates procedural skeletal animation for the shared HumanoidRig,
+ * including Dummy 13 articulated joints (UpperChest, Fingers, Thumb, Toes),
+ * optional manual joint angle overrides, optional vertical hips offset, and
+ * natural secondary hair motion.
+ */
+export function updateRigAnimation(
+  rig: HumanoidRig,
+  animId: AnimationId,
+  time: number,
+  dt: number,
+  blendSpeed = 10,
+  jointOverrides?: JointPoseOverrides,
+  hipsOffsetY = 0,
+  skipJointId?: ArticulatedJointId | null,
+): void {
+  const p = computePoseTargets(rig, animId, time);
+
   // Smooth exponential damping onto every bone (snappier response for martial arts & manual posing!)
   const effBlend =
     animId === 'pose_custom_joint'
-      ? Math.max(blendSpeed, 18)
+      ? Math.max(blendSpeed, 20)
       : animId.startsWith('kungfu_')
         ? blendSpeed * 1.5
         : blendSpeed;
 
   rig.hips.position.x = THREE.MathUtils.damp(rig.hips.position.x, p.hipsPosX, effBlend, dt);
-  rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, p.hipsPosY, effBlend, dt);
+  rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, p.hipsPosY + hipsOffsetY, effBlend, dt);
   rig.hips.position.z = THREE.MathUtils.damp(rig.hips.position.z, p.hipsPosZ, effBlend, dt);
 
-  dampVec3(rig.hips.rotation, addOverride(p.hipsRot, jointOverrides, 'Hips'), effBlend, dt);
-  dampVec3(rig.spine.rotation, addOverride(p.spineRot, jointOverrides, 'Spine'), effBlend, dt);
-  dampVec3(rig.chest.rotation, addOverride(p.chestRot, jointOverrides, 'Chest'), effBlend, dt);
-  dampVec3(rig.upperChest.rotation, addOverride(p.upperChestRot, jointOverrides, 'UpperChest'), effBlend, dt);
-  dampVec3(rig.neck.rotation, addOverride(p.neckRot, jointOverrides, 'Neck'), effBlend, dt);
-  dampVec3(rig.head.rotation, addOverride(p.headRot, jointOverrides, 'Head'), effBlend, dt);
+  const applyJoint = (id: ArticulatedJointId, bone: THREE.Bone, base: [number, number, number]) => {
+    if (skipJointId === id) return;
+    dampVec3(bone.rotation, addOverride(base, jointOverrides, id), effBlend, dt);
+  };
 
-  dampVec3(rig.leftShoulder.rotation, addOverride(p.lShoulderRot, jointOverrides, 'LeftShoulder'), effBlend, dt);
-  dampVec3(rig.rightShoulder.rotation, addOverride(p.rShoulderRot, jointOverrides, 'RightShoulder'), effBlend, dt);
-  dampVec3(rig.leftUpperArm.rotation, addOverride(p.lUpperArmRot, jointOverrides, 'LeftUpperArm'), effBlend, dt);
-  dampVec3(rig.rightUpperArm.rotation, addOverride(p.rUpperArmRot, jointOverrides, 'RightUpperArm'), effBlend, dt);
-  dampVec3(rig.leftLowerArm.rotation, addOverride(p.lLowerArmRot, jointOverrides, 'LeftLowerArm'), effBlend, dt);
-  dampVec3(rig.rightLowerArm.rotation, addOverride(p.rLowerArmRot, jointOverrides, 'RightLowerArm'), effBlend, dt);
-  dampVec3(rig.leftHand.rotation, addOverride(p.lHandRot, jointOverrides, 'LeftHand'), effBlend, dt);
-  dampVec3(rig.rightHand.rotation, addOverride(p.rHandRot, jointOverrides, 'RightHand'), effBlend, dt);
-  dampVec3(rig.leftFingers.rotation, addOverride(p.lFingersRot, jointOverrides, 'LeftFingers'), effBlend, dt);
-  dampVec3(rig.rightFingers.rotation, addOverride(p.rFingersRot, jointOverrides, 'RightFingers'), effBlend, dt);
-  dampVec3(rig.leftFingersMid.rotation, addOverride(p.lFingersMidRot, jointOverrides, 'LeftFingersMid'), effBlend, dt);
-  dampVec3(rig.rightFingersMid.rotation, addOverride(p.rFingersMidRot, jointOverrides, 'RightFingersMid'), effBlend, dt);
-  dampVec3(rig.leftFingersDistal.rotation, addOverride(p.lFingersDistalRot, jointOverrides, 'LeftFingersDistal'), effBlend, dt);
-  dampVec3(rig.rightFingersDistal.rotation, addOverride(p.rFingersDistalRot, jointOverrides, 'RightFingersDistal'), effBlend, dt);
-  dampVec3(rig.leftThumb.rotation, addOverride(p.lThumbRot, jointOverrides, 'LeftThumb'), effBlend, dt);
-  dampVec3(rig.rightThumb.rotation, addOverride(p.rThumbRot, jointOverrides, 'RightThumb'), effBlend, dt);
-  dampVec3(rig.leftThumbMid.rotation, addOverride(p.lThumbMidRot, jointOverrides, 'LeftThumbMid'), effBlend, dt);
-  dampVec3(rig.rightThumbMid.rotation, addOverride(p.rThumbMidRot, jointOverrides, 'RightThumbMid'), effBlend, dt);
+  applyJoint('Hips', rig.hips, p.hipsRot);
+  applyJoint('Spine', rig.spine, p.spineRot);
+  applyJoint('Chest', rig.chest, p.chestRot);
+  applyJoint('UpperChest', rig.upperChest, p.upperChestRot);
+  applyJoint('Neck', rig.neck, p.neckRot);
+  applyJoint('Head', rig.head, p.headRot);
 
-  dampVec3(rig.leftUpperLeg.rotation, addOverride(p.lUpperLegRot, jointOverrides, 'LeftUpperLeg'), effBlend, dt);
-  dampVec3(rig.rightUpperLeg.rotation, addOverride(p.rUpperLegRot, jointOverrides, 'RightUpperLeg'), effBlend, dt);
-  dampVec3(rig.leftLowerLeg.rotation, addOverride(p.lLowerLegRot, jointOverrides, 'LeftLowerLeg'), effBlend, dt);
-  dampVec3(rig.rightLowerLeg.rotation, addOverride(p.rLowerLegRot, jointOverrides, 'RightLowerLeg'), effBlend, dt);
-  dampVec3(rig.leftFoot.rotation, addOverride(p.lFootRot, jointOverrides, 'LeftFoot'), effBlend, dt);
-  dampVec3(rig.rightFoot.rotation, addOverride(p.rFootRot, jointOverrides, 'RightFoot'), effBlend, dt);
-  dampVec3(rig.leftToe.rotation, addOverride(p.lToeRot, jointOverrides, 'LeftToe'), effBlend, dt);
-  dampVec3(rig.rightToe.rotation, addOverride(p.rToeRot, jointOverrides, 'RightToe'), effBlend, dt);
+  applyJoint('LeftShoulder', rig.leftShoulder, p.lShoulderRot);
+  applyJoint('RightShoulder', rig.rightShoulder, p.rShoulderRot);
+  applyJoint('LeftUpperArm', rig.leftUpperArm, p.lUpperArmRot);
+  applyJoint('RightUpperArm', rig.rightUpperArm, p.rUpperArmRot);
+  applyJoint('LeftLowerArm', rig.leftLowerArm, p.lLowerArmRot);
+  applyJoint('RightLowerArm', rig.rightLowerArm, p.rLowerArmRot);
+  applyJoint('LeftHand', rig.leftHand, p.lHandRot);
+  applyJoint('RightHand', rig.rightHand, p.rHandRot);
+  applyJoint('LeftFingers', rig.leftFingers, p.lFingersRot);
+  applyJoint('RightFingers', rig.rightFingers, p.rFingersRot);
+  applyJoint('LeftFingersMid', rig.leftFingersMid, p.lFingersMidRot);
+  applyJoint('RightFingersMid', rig.rightFingersMid, p.rFingersMidRot);
+  applyJoint('LeftFingersDistal', rig.leftFingersDistal, p.lFingersDistalRot);
+  applyJoint('RightFingersDistal', rig.rightFingersDistal, p.rFingersDistalRot);
+  applyJoint('LeftThumb', rig.leftThumb, p.lThumbRot);
+  applyJoint('RightThumb', rig.rightThumb, p.rThumbRot);
+  applyJoint('LeftThumbMid', rig.leftThumbMid, p.lThumbMidRot);
+  applyJoint('RightThumbMid', rig.rightThumbMid, p.rThumbMidRot);
+
+  applyJoint('LeftUpperLeg', rig.leftUpperLeg, p.lUpperLegRot);
+  applyJoint('RightUpperLeg', rig.rightUpperLeg, p.rUpperLegRot);
+  applyJoint('LeftLowerLeg', rig.leftLowerLeg, p.lLowerLegRot);
+  applyJoint('RightLowerLeg', rig.rightLowerLeg, p.rLowerLegRot);
+  applyJoint('LeftFoot', rig.leftFoot, p.lFootRot);
+  applyJoint('RightFoot', rig.rightFoot, p.rFootRot);
+  applyJoint('LeftToe', rig.leftToe, p.lToeRot);
+  applyJoint('RightToe', rig.rightToe, p.rToeRot);
 
   // Secondary hair spring follow (slightly softer damping for authentic lag)
   dampVec3(rig.hairBackRoot.rotation, p.hairBackRot, effBlend * 0.55, dt);

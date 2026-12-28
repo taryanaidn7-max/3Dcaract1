@@ -28,6 +28,7 @@ import {
   ModularSlotCategory,
   ProjectionMode,
   SavedCharacterEntry,
+  SavedPoseEntry,
 } from './types/character';
 import { createReferenceCharacter } from './data/presets';
 import { getAutoMatchedClothing } from './data/wardrobeCatalog';
@@ -47,6 +48,7 @@ import { useLanguage } from './i18n/LanguageContext';
 type StudioTabId = 'body_face' | 'hair' | 'wardrobe' | 'materials' | 'assets' | 'mesh_editor';
 
 const STORAGE_KEY = 'atelier_doll_3d_saved_characters_v1';
+const POSES_STORAGE_KEY = 'atelier_saved_poses_v1';
 
 const REFERENCE_SHEETS = [
   {
@@ -97,6 +99,32 @@ function loadSavedCharacters(): SavedCharacterEntry[] {
   }
 }
 
+function loadSavedPoses(): SavedPoseEntry[] {
+  try {
+    const raw = localStorage.getItem(POSES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function cloneOverrides(src: JointPoseOverrides): JointPoseOverrides {
+  const out: JointPoseOverrides = {};
+  for (const key of Object.keys(src) as ArticulatedJointId[]) {
+    const v = src[key];
+    if (v && Array.isArray(v) && v.length === 3) {
+      out[key] = [
+        Number(v[0].toFixed(4)),
+        Number(v[1].toFixed(4)),
+        Number(v[2].toFixed(4)),
+      ];
+    }
+  }
+  return out;
+}
+
 export default function App() {
   const { lang, setLang, t } = useLanguage();
   const viewportRef = useRef<Viewport3DHandle | null>(null);
@@ -134,8 +162,12 @@ export default function App() {
   const [showSkeleton, setShowSkeleton] = useState<boolean>(false);
   const [showJointView, setShowJointView] = useState<boolean>(false);
   const [jointViewMode, setJointViewMode] = useState<JointViewMode>('overlay');
+  const [enableJointGizmo, setEnableJointGizmo] = useState<boolean>(true);
   const [selectedJoint, setSelectedJoint] = useState<ArticulatedJointId | null>('UpperChest');
   const [jointOverrides, setJointOverrides] = useState<JointPoseOverrides>({});
+  const [hipsOffsetY, setHipsOffsetY] = useState<number>(0);
+  const [savedPoses, setSavedPoses] = useState<SavedPoseEntry[]>(() => loadSavedPoses());
+  const [activeSavedPoseId, setActiveSavedPoseId] = useState<string | null>(null);
   const [requestedBodySubTab, setRequestedBodySubTab] = useState<'body' | 'face' | 'poses' | 'modules' | null>(null);
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [turntableSpin, setTurntableSpin] = useState<boolean>(false);
@@ -166,6 +198,8 @@ export default function App() {
 
   const handleResetAllJoints = useCallback(() => {
     setJointOverrides({});
+    setHipsOffsetY(0);
+    setActiveSavedPoseId(null);
   }, []);
 
   const clearRequestedBodySubTab = useCallback(() => {
@@ -218,6 +252,164 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
       showNotice(t('Storage quota reached; export JSON to keep backups.', 'Kapasitas penyimpanan penuh; ekspor JSON untuk cadangan.'));
+    }
+  };
+
+  const persistSavedPoses = (next: SavedPoseEntry[]) => {
+    setSavedPoses(next);
+    try {
+      localStorage.setItem(POSES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      showNotice(t('Storage full; export pose JSON for backups.', 'Penyimpanan penuh; ekspor JSON pose sebagai cadangan.'));
+    }
+  };
+
+  const handleSelectAnimation = (id: AnimationId) => {
+    setAnimationId(id);
+    setHipsOffsetY(0);
+    setActiveSavedPoseId(null);
+  };
+
+  const handleStartNewPose = () => {
+    setAnimationId('pose_custom_joint');
+    setJointOverrides({});
+    setHipsOffsetY(0);
+    setActiveSavedPoseId(null);
+    setShowJointView(true);
+    setEnableJointGizmo(true);
+    if (!selectedJoint) setSelectedJoint('UpperChest');
+    showNotice(t('New custom pose ready. Move joints on the 3D doll!', 'Pose baru siap. Gerakkan sendi pada boneka 3D!'));
+  };
+
+  const handleSaveNewPose = (name: string) => {
+    const id = `pose-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const entry: SavedPoseEntry = {
+      id,
+      name,
+      baseAnimationId: animationId,
+      overrides: cloneOverrides(jointOverrides),
+      hipsOffsetY: Number(hipsOffsetY.toFixed(4)),
+      updatedAt: new Date().toISOString(),
+    };
+    persistSavedPoses([entry, ...savedPoses]);
+    setActiveSavedPoseId(id);
+    showNotice(t(`Saved pose "${name}".`, `Pose "${name}" tersimpan.`));
+  };
+
+  const handleUpdateSavedPose = (id: string) => {
+    const now = new Date().toISOString();
+    const next = savedPoses.map((p) =>
+      p.id === id
+        ? {
+            ...p,
+            baseAnimationId: animationId,
+            overrides: cloneOverrides(jointOverrides),
+            hipsOffsetY: Number(hipsOffsetY.toFixed(4)),
+            updatedAt: now,
+          }
+        : p,
+    );
+    persistSavedPoses(next);
+    const updated = next.find((p) => p.id === id);
+    showNotice(
+      t(
+        `Updated pose "${updated?.name ?? ''}".`,
+        `Pose "${updated?.name ?? ''}" diperbarui.`,
+      ),
+    );
+  };
+
+  const handleLoadSavedPose = (entry: SavedPoseEntry) => {
+    setAnimationId(entry.baseAnimationId);
+    setJointOverrides(cloneOverrides(entry.overrides));
+    setHipsOffsetY(entry.hipsOffsetY ?? 0);
+    setActiveSavedPoseId(entry.id);
+    showNotice(t(`Loaded pose "${entry.name}".`, `Memuat pose "${entry.name}".`));
+  };
+
+  const handleRenameSavedPose = (id: string, name: string) => {
+    const now = new Date().toISOString();
+    persistSavedPoses(savedPoses.map((p) => (p.id === id ? { ...p, name, updatedAt: now } : p)));
+    showNotice(t(`Renamed pose to "${name}".`, `Nama pose diubah ke "${name}".`));
+  };
+
+  const handleDuplicateSavedPose = (id: string) => {
+    const src = savedPoses.find((p) => p.id === id);
+    if (!src) return;
+    const copyId = `pose-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const dup: SavedPoseEntry = {
+      ...src,
+      id: copyId,
+      name: `${src.name} ${t('(Copy)', '(Salinan)')}`,
+      overrides: cloneOverrides(src.overrides),
+      updatedAt: new Date().toISOString(),
+    };
+    persistSavedPoses([dup, ...savedPoses]);
+    setActiveSavedPoseId(copyId);
+    showNotice(t(`Duplicated "${src.name}".`, `Menduplikasi "${src.name}".`));
+  };
+
+  const handleDeleteSavedPose = (id: string) => {
+    persistSavedPoses(savedPoses.filter((p) => p.id !== id));
+    if (activeSavedPoseId === id) setActiveSavedPoseId(null);
+    showNotice(t('Deleted saved pose.', 'Pose tersimpan dihapus.'));
+  };
+
+  const handleExportPoses = () => {
+    try {
+      const payload = JSON.stringify(savedPoses, null, 2);
+      const blob = new Blob([payload], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `atelier-doll-poses-${savedPoses.length}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showNotice(
+        t(
+          `Exported ${savedPoses.length} poses to JSON.`,
+          `Berhasil mengekspor ${savedPoses.length} pose ke JSON.`,
+        ),
+      );
+    } catch {
+      showNotice(t('Could not export poses JSON.', 'Gagal mengekspor file JSON pose.'));
+    }
+  };
+
+  const handleImportPoses = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const list: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+      const valid: SavedPoseEntry[] = [];
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Partial<SavedPoseEntry>;
+        if (typeof rec.name !== 'string' || typeof rec.baseAnimationId !== 'string') continue;
+        valid.push({
+          id: `pose-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: rec.name.trim() || 'Pose',
+          baseAnimationId: rec.baseAnimationId as AnimationId,
+          overrides: rec.overrides && typeof rec.overrides === 'object' ? cloneOverrides(rec.overrides) : {},
+          hipsOffsetY: typeof rec.hipsOffsetY === 'number' ? rec.hipsOffsetY : 0,
+          updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : new Date().toISOString(),
+        });
+      }
+      if (valid.length === 0) {
+        showNotice(t('No valid poses found in JSON.', 'Tidak ada pose valid di file JSON.'));
+        return;
+      }
+      persistSavedPoses([...valid, ...savedPoses]);
+      showNotice(
+        t(
+          `Imported ${valid.length} poses.`,
+          `Berhasil mengimpor ${valid.length} pose.`,
+        ),
+      );
+    } catch {
+      showNotice(t('Could not read poses JSON file.', 'Gagal membaca file JSON pose.'));
     }
   };
 
@@ -450,6 +642,8 @@ export default function App() {
     { id: 'pose_martial_guard', label: t('Dummy 13: Fighter Guard', 'Dummy 13: Kuda-Kuda Petarung') },
     { id: 'pose_leap_strike', label: t('Dummy 13: Flying Leap', 'Dummy 13: Lompat Serang') },
     { id: 'pose_relaxed_sit', label: t('Dummy 13: Relaxed Seated', 'Dummy 13: Duduk Santai') },
+    { id: 'pose_hero_ready', label: t('Dummy 13: Hero Ready', 'Dummy 13: Siap Tempur') },
+    { id: 'pose_kneeling', label: t('Dummy 13: Kneeling', 'Dummy 13: Berlutut') },
     { id: 'pose_custom_joint', label: t('Dummy 13: Custom Joint Pose', 'Dummy 13: Pose Sendi Kustom') },
     { id: 'pose_a', label: t('Pose: A-Pose (Front)', 'Pose: A-Pose (Depan)') },
     { id: 'pose_side_neutral', label: t('Pose: Arms Down (Side)', 'Pose: Tangan Turun (Samping)') },
@@ -461,6 +655,12 @@ export default function App() {
     { id: 'pose_cheerful', label: t('Pose: Cheerful Greeting', 'Pose: Sapaan Ceria') },
     { id: 'pose_shy', label: t('Pose: Shy / Coy', 'Pose: Malu-Malu') },
     { id: 'pose_curtsy', label: t('Pose: Elegant Curtsy', 'Pose: Hormat Elegan') },
+    { id: 'pose_peace_sign', label: t('Pose: Peace Sign', 'Pose: Peace Sign') },
+    { id: 'pose_thinking', label: t('Pose: Thinking', 'Pose: Berpikir') },
+    { id: 'pose_arms_crossed', label: t('Pose: Arms Crossed', 'Pose: Lipat Tangan') },
+    { id: 'pose_bow', label: t('Pose: Polite Bow', 'Pose: Membungkuk Hormat') },
+    { id: 'pose_salute', label: t('Pose: Salute', 'Pose: Hormat Tegas') },
+    { id: 'pose_fashion_lookback', label: t('Pose: Fashion Lookback', 'Pose: Noleh Elegan') },
   ];
 
   const animations: Array<{ id: AnimationId; label: string }> = [
@@ -592,6 +792,9 @@ export default function App() {
             selectedJoint={selectedJoint}
             onSelectJoint={handleSelectJointFrom3D}
             jointOverrides={jointOverrides}
+            onUpdateJointOverride={handleUpdateJointOverride}
+            hipsOffsetY={hipsOffsetY}
+            enableJointGizmo={enableJointGizmo}
             showGrid={showGrid}
             turntableSpin={turntableSpin}
             customAttachments={customAttachments}
@@ -623,6 +826,19 @@ export default function App() {
                   {m.label}
                 </button>
               ))}
+              <div className="w-px h-4 bg-[#dce1ec] mx-0.5" />
+              <button
+                type="button"
+                onClick={() => setEnableJointGizmo((g) => !g)}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                  enableJointGizmo
+                    ? 'bg-[#2f2a48] text-white'
+                    : 'text-[#484d5e] hover:bg-[#e9edf5]'
+                }`}
+                title={t('Toggle 3D Rotation Gizmo on Selected Joint', 'Aktifkan/Matikan Gizmo Putar 3D')}
+              >
+                Gizmo
+              </button>
               <button
                 type="button"
                 onClick={() => setShowJointView(false)}
@@ -739,11 +955,29 @@ export default function App() {
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               </button>
               <select
-                value={animationId}
-                onChange={(e) => setAnimationId(e.target.value as AnimationId)}
+                value={activeSavedPoseId ? `saved:${activeSavedPoseId}` : animationId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val.startsWith('saved:')) {
+                    const id = val.slice(6);
+                    const found = savedPoses.find((p) => p.id === id);
+                    if (found) handleLoadSavedPose(found);
+                  } else {
+                    handleSelectAnimation(val as AnimationId);
+                  }
+                }}
                 aria-label={t('Character Pose and Animation', 'Pose dan Animasi Karakter')}
                 className="px-2 py-1 text-[11px] font-medium bg-white border border-[#d6dce7] rounded-md text-[#1c1d26] focus:outline-none focus:border-[#2f2a48]"
               >
+                {savedPoses.length > 0 && (
+                  <optgroup label={t('Saved Poses', 'Pose Tersimpan')}>
+                    {savedPoses.map((p) => (
+                      <option key={p.id} value={`saved:${p.id}`}>
+                        ★ {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
                 <optgroup label={t('Studio Poses', 'Pose Studio')}>
                   {poses.map((pose) => (
                     <option key={pose.id} value={pose.id}>
@@ -877,7 +1111,7 @@ export default function App() {
                 <BodyFacePanel
                   config={config}
                   animationId={animationId}
-                  onSelectAnimation={setAnimationId}
+                  onSelectAnimation={handleSelectAnimation}
                   onChange={setConfig}
                   onFocusFace={() => handleCameraPreset('face')}
                   onFocusFullBody={() => handleCameraPreset('front')}
@@ -885,12 +1119,27 @@ export default function App() {
                   onToggleJointView={setShowJointView}
                   jointViewMode={jointViewMode}
                   onChangeJointViewMode={setJointViewMode}
+                  enableJointGizmo={enableJointGizmo}
+                  onToggleJointGizmo={setEnableJointGizmo}
                   selectedJoint={selectedJoint}
                   onSelectJoint={setSelectedJoint}
                   jointOverrides={jointOverrides}
                   onUpdateJointOverride={handleUpdateJointOverride}
                   onResetJoint={handleResetJoint}
                   onResetAllJoints={handleResetAllJoints}
+                  hipsOffsetY={hipsOffsetY}
+                  onChangeHipsOffsetY={setHipsOffsetY}
+                  savedPoses={savedPoses}
+                  activeSavedPoseId={activeSavedPoseId}
+                  onSaveNewPose={handleSaveNewPose}
+                  onUpdateSavedPose={handleUpdateSavedPose}
+                  onLoadSavedPose={handleLoadSavedPose}
+                  onRenameSavedPose={handleRenameSavedPose}
+                  onDuplicateSavedPose={handleDuplicateSavedPose}
+                  onDeleteSavedPose={handleDeleteSavedPose}
+                  onStartNewPose={handleStartNewPose}
+                  onExportPoses={handleExportPoses}
+                  onImportPoses={handleImportPoses}
                   requestedSubTab={requestedBodySubTab}
                   onClearRequestedSubTab={clearRequestedBodySubTab}
                 />

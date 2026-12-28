@@ -1,11 +1,26 @@
-import React, { useState } from 'react';
-import { FlipHorizontal2, RotateCcw } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  FlipHorizontal2,
+  Move3d,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   AnimationId,
   ArticulatedJointId,
   JointPoseOverrides,
   JointRotationTuple,
   JointViewMode,
+  SavedPoseEntry,
 } from '../types/character';
 import { ARTICULATED_JOINTS, JOINT_COLORS } from '../engine/jointStickman';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -16,14 +31,29 @@ interface JointPoseControlsProps {
   onToggleJointView: (show: boolean) => void;
   jointViewMode: JointViewMode;
   onChangeJointViewMode: (mode: JointViewMode) => void;
+  enableJointGizmo: boolean;
+  onToggleJointGizmo: (enabled: boolean) => void;
   selectedJoint: ArticulatedJointId | null;
   onSelectJoint: (joint: ArticulatedJointId | null) => void;
   jointOverrides: JointPoseOverrides;
   onUpdateJointOverride: (joint: ArticulatedJointId, rot: JointRotationTuple) => void;
   onResetJoint: (joint: ArticulatedJointId) => void;
   onResetAllJoints: () => void;
+  hipsOffsetY: number;
+  onChangeHipsOffsetY: (offset: number) => void;
   animationId: AnimationId;
   onSelectAnimation: (id: AnimationId) => void;
+  savedPoses: SavedPoseEntry[];
+  activeSavedPoseId: string | null;
+  onSaveNewPose: (name: string) => void;
+  onUpdateSavedPose: (id: string) => void;
+  onLoadSavedPose: (entry: SavedPoseEntry) => void;
+  onRenameSavedPose: (id: string, name: string) => void;
+  onDuplicateSavedPose: (id: string) => void;
+  onDeleteSavedPose: (id: string) => void;
+  onStartNewPose: () => void;
+  onExportPoses: () => void;
+  onImportPoses: (file: File) => void;
 }
 
 const GROUPS: Array<'Torso & Head' | 'Left Arm' | 'Right Arm' | 'Left Leg' | 'Right Leg'> = [
@@ -41,25 +71,58 @@ function hexFromInt(color: number): string {
   return `#${color.toString(16).padStart(6, '0')}`;
 }
 
+function countModifiedJoints(overrides: JointPoseOverrides): number {
+  let n = 0;
+  for (const key of Object.keys(overrides) as ArticulatedJointId[]) {
+    const ov = overrides[key];
+    if (ov && (Math.abs(ov[0]) > 0.005 || Math.abs(ov[1]) > 0.005 || Math.abs(ov[2]) > 0.005)) {
+      n += 1;
+    }
+  }
+  return n;
+}
+
 export function JointPoseControls({
   showJointView,
   onToggleJointView,
   jointViewMode,
   onChangeJointViewMode,
+  enableJointGizmo,
+  onToggleJointGizmo,
   selectedJoint,
   onSelectJoint,
   jointOverrides,
   onUpdateJointOverride,
   onResetJoint,
   onResetAllJoints,
+  hipsOffsetY,
+  onChangeHipsOffsetY,
   animationId,
   onSelectAnimation,
+  savedPoses,
+  activeSavedPoseId,
+  onSaveNewPose,
+  onUpdateSavedPose,
+  onLoadSavedPose,
+  onRenameSavedPose,
+  onDuplicateSavedPose,
+  onDeleteSavedPose,
+  onStartNewPose,
+  onExportPoses,
+  onImportPoses,
 }: JointPoseControlsProps) {
   const { t, jointLabel } = useLanguage();
   const activeId: ArticulatedJointId = selectedJoint ?? 'UpperChest';
   const activeMeta =
     ARTICULATED_JOINTS.find((j) => j.id === activeId) ?? ARTICULATED_JOINTS[0];
   const [groupFilter, setGroupFilter] = useState<typeof GROUPS[number]>(activeMeta.group);
+
+  // Add / Save Pose local state
+  const [newPoseName, setNewPoseName] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeGroup = selectedJoint ? activeMeta.group : groupFilter;
   const visibleJoints = ARTICULATED_JOINTS.filter((j) => j.group === activeGroup);
@@ -68,7 +131,8 @@ export function JointPoseControls({
   const degX = Math.round(currentRot[0] * RAD_TO_DEG);
   const degY = Math.round(currentRot[1] * RAD_TO_DEG);
   const degZ = Math.round(currentRot[2] * RAD_TO_DEG);
-  const hasAnyOverride = Object.keys(jointOverrides).length > 0;
+  const modifiedCount = countModifiedJoints(jointOverrides);
+  const hasAnyOverride = modifiedCount > 0 || Math.abs(hipsOffsetY) > 0.002;
 
   const setAxisDeg = (axis: 0 | 1 | 2, deg: number) => {
     const next: JointRotationTuple = [...currentRot] as JointRotationTuple;
@@ -91,6 +155,40 @@ export function JointPoseControls({
     return t('R Leg', 'Kaki Kn');
   };
 
+  const handleSaveClick = () => {
+    const fallbackName = t(
+      `Custom Pose ${savedPoses.length + 1}`,
+      `Pose Kustom ${savedPoses.length + 1}`,
+    );
+    const trimmed = newPoseName.trim() || fallbackName;
+    onSaveNewPose(trimmed);
+    setNewPoseName('');
+  };
+
+  const handleStartRename = (entry: SavedPoseEntry) => {
+    setEditingId(entry.id);
+    setEditingName(entry.name);
+  };
+
+  const handleCommitRename = () => {
+    if (!editingId) return;
+    const trimmed = editingName.trim();
+    if (trimmed) {
+      onRenameSavedPose(editingId, trimmed);
+    }
+    setEditingId(null);
+    setEditingName('');
+  };
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredSavedPoses = normalizedQuery
+    ? savedPoses.filter((p) => p.name.toLowerCase().includes(normalizedQuery))
+    : savedPoses;
+
+  const activeSavedEntry = activeSavedPoseId
+    ? savedPoses.find((p) => p.id === activeSavedPoseId) ?? null
+    : null;
+
   return (
     <div className="mt-4 pt-3 border-t border-[#e3e7f0]">
       <SectionTitle
@@ -111,7 +209,7 @@ export function JointPoseControls({
       />
 
       {/* Display Style Switcher */}
-      <div className="grid grid-cols-3 gap-1 bg-[#eceff5] p-0.5 rounded-lg mb-2.5">
+      <div className="grid grid-cols-3 gap-1 bg-[#eceff5] p-0.5 rounded-lg mb-2">
         {(
           [
             { id: 'overlay', label: t('Overlay', 'Tumpuk') },
@@ -136,6 +234,29 @@ export function JointPoseControls({
           </button>
         ))}
       </div>
+
+      {/* Interactive 3D Rotation Gizmo Toggle */}
+      <button
+        type="button"
+        onClick={() => {
+          const next = !enableJointGizmo;
+          onToggleJointGizmo(next);
+          if (next && !showJointView) onToggleJointView(true);
+        }}
+        className={`w-full mb-2.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border flex items-center justify-between transition-colors ${
+          showJointView && enableJointGizmo
+            ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
+            : 'bg-white text-[#353949] border-[#d6dce7] hover:bg-[#f0f3f8]'
+        }`}
+      >
+        <span className="flex items-center gap-1.5">
+          <Move3d className="w-3.5 h-3.5" />
+          {t('3D Rotate Gizmo', 'Gizmo Putar 3D')}
+        </span>
+        <span className="text-[10px] font-semibold">
+          {showJointView && enableJointGizmo ? t('ON', 'AKTIF') : t('OFF', 'MATI')}
+        </span>
+      </button>
 
       {/* Compact Color Legend matching stickman dot types */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#5e6375] mb-3 px-0.5">
@@ -257,7 +378,7 @@ export function JointPoseControls({
       </div>
 
       {/* Active Joint Rotation Sliders */}
-      <div className="rounded-lg border border-[#d6dce7] bg-white p-2.5">
+      <div className="rounded-lg border border-[#d6dce7] bg-white p-2.5 mb-2.5">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
@@ -320,10 +441,275 @@ export function JointPoseControls({
 
         <p className="text-[10px] text-[#7a8094] mt-1.5 leading-snug">
           {t(
-            'Tip: Turn on View Joint and click any colored dot directly on the 3D stickman to pose that joint.',
-            'Tips: Aktifkan Lihat Sendi lalu klik titik warna langsung pada stickman 3D untuk menggerakkan sendi tersebut.',
+            'Tip: Turn on View Joint and click any colored dot on the 3D doll to attach the rotation rings, then drag to pose directly.',
+            'Tips: Aktifkan Lihat Sendi lalu klik titik warna pada boneka 3D untuk memunculkan ring putar dan geser langsung.',
           )}
         </p>
+      </div>
+
+      {/* Hips Height (Y) Offset Slider for crouching/kneeling/jumping poses */}
+      <div className="rounded-lg border border-[#d6dce7] bg-white px-2.5 py-2 mb-3">
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-[11px] font-medium text-[#353949]">
+            {t('Hips Height Offset (Y)', 'Tinggi Pinggul (Y)')}
+          </span>
+          {Math.abs(hipsOffsetY) > 0.002 && (
+            <button
+              type="button"
+              onClick={() => onChangeHipsOffsetY(0)}
+              className="text-[10px] font-medium text-[#5e6375] hover:text-[#1c1d26]"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+        <SliderRow
+          label={t('Ground Adjust', 'Posisi Vertikal')}
+          value={hipsOffsetY}
+          min={-0.5}
+          max={0.35}
+          step={0.005}
+          onChange={onChangeHipsOffsetY}
+          format={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 100)} cm`}
+        />
+      </div>
+
+      {/* Add & Save Custom Poses Manager */}
+      <SectionTitle
+        title={t('Add & Save Pose', 'Tambah & Simpan Pose')}
+        action={
+          <button
+            type="button"
+            onClick={onStartNewPose}
+            className="flex items-center gap-0.5 text-[10px] font-semibold text-[#2f2a48] hover:underline"
+          >
+            <Plus className="w-3 h-3" /> {t('New Pose', 'Pose Baru')}
+          </button>
+        }
+      />
+
+      <div className="rounded-lg border border-[#d6dce7] bg-white p-2.5">
+        <div className="flex gap-1.5 mb-2">
+          <input
+            type="text"
+            value={newPoseName}
+            onChange={(e) => setNewPoseName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSaveClick();
+            }}
+            placeholder={t(
+              `Custom Pose ${savedPoses.length + 1}`,
+              `Pose Kustom ${savedPoses.length + 1}`,
+            )}
+            className="flex-1 min-w-0 px-2.5 py-1.5 text-[11px] bg-[#f8f9fb] border border-[#d6dce7] rounded-md text-[#1c1d26] placeholder:text-[#8c92a4] focus:outline-none focus:border-[#2f2a48]"
+          />
+          <button
+            type="button"
+            onClick={handleSaveClick}
+            className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#2f2a48] text-white rounded-md hover:bg-[#3f385f] transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <Save className="w-3 h-3" />
+            {t('Save', 'Simpan Pose')}
+          </button>
+        </div>
+
+        {activeSavedEntry && (
+          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-md bg-[#f2f4fa] border border-[#dce1ee]">
+            <span className="text-[10px] text-[#4f5466] truncate">
+              {t('Editing:', 'Mengedit:')} <strong className="text-[#1c1d26]">{activeSavedEntry.name}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => onUpdateSavedPose(activeSavedEntry.id)}
+              className="px-2 py-0.5 text-[10px] font-semibold rounded bg-white border border-[#cfd6e3] text-[#2f2a48] hover:bg-[#e8ecf4] shrink-0"
+            >
+              {t('Update', 'Perbarui')}
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between text-[10px] font-semibold text-[#5e6375] uppercase tracking-wider mt-1 mb-1.5">
+          <span>
+            {t('Saved Poses', 'Pose Tersimpan')} ({savedPoses.length})
+          </span>
+          <span className="font-normal normal-case tracking-normal text-[#7a8094]">
+            {modifiedCount} {t('joints moved', 'sendi diubah')}
+          </span>
+        </div>
+
+        {savedPoses.length > 4 && (
+          <div className="relative mb-2">
+            <Search className="w-3 h-3 text-[#8c92a4] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('Search saved poses...', 'Cari pose tersimpan...')}
+              className="w-full pl-6 pr-6 py-1 text-[11px] bg-[#f8f9fb] border border-[#d6dce7] rounded-md text-[#1c1d26] placeholder:text-[#8c92a4] focus:outline-none focus:border-[#2f2a48]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#8c92a4] hover:text-[#1c1d26]"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {savedPoses.length === 0 ? (
+          <div className="py-3 px-2 text-center text-[11px] text-[#7a8094] rounded-md bg-[#f8f9fb] border border-dashed border-[#d6dce7]">
+            {t(
+              'No saved poses yet. Move joints on the doll and click Save.',
+              'Belum ada pose tersimpan. Gerakkan sendi boneka lalu klik Simpan Pose.',
+            )}
+          </div>
+        ) : filteredSavedPoses.length === 0 ? (
+          <div className="py-2.5 px-2 text-center text-[11px] text-[#7a8094]">
+            {t('No matching poses.', 'Pose tidak ditemukan.')}
+          </div>
+        ) : (
+          <div className="max-h-60 overflow-y-auto studio-scroll space-y-1 pr-0.5">
+            {filteredSavedPoses.map((entry) => {
+              const isSelected = entry.id === activeSavedPoseId;
+              const isEditing = editingId === entry.id;
+              const jCount = countModifiedJoints(entry.overrides);
+              return (
+                <div
+                  key={entry.id}
+                  className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md border transition-colors ${
+                    isSelected
+                      ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
+                      : 'bg-[#f8f9fb] text-[#1c1d26] border-[#e2e6ef] hover:border-[#b9c2d4]'
+                  }`}
+                >
+                  {isEditing ? (
+                    <div className="flex-1 flex items-center gap-1 min-w-0">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingName}
+                        onChange={(e) => setEditingName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleCommitRename();
+                          if (e.key === 'Escape') setEditingId(null);
+                        }}
+                        className="flex-1 min-w-0 px-1.5 py-0.5 text-[11px] bg-white text-[#1c1d26] border border-[#cfd6e3] rounded focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCommitRename}
+                        className={`p-1 rounded ${
+                          isSelected ? 'hover:bg-white/15 text-white' : 'hover:bg-[#e8ecf4] text-[#2f2a48]'
+                        }`}
+                        title={t('Save name', 'Simpan nama')}
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className={`p-1 rounded ${
+                          isSelected ? 'hover:bg-white/15 text-white/80' : 'hover:bg-[#e8ecf4] text-[#5e6375]'
+                        }`}
+                        title={t('Cancel', 'Batal')}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onLoadSavedPose(entry)}
+                        className="flex-1 min-w-0 text-left flex items-center justify-between gap-1.5"
+                      >
+                        <span className="text-[11px] font-medium truncate">{entry.name}</span>
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded shrink-0 ${
+                            isSelected
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[#e8ecf4] text-[#4f5466]'
+                          }`}
+                        >
+                          {jCount} {t('jts', 'sendi')}
+                        </span>
+                      </button>
+                      <div className="flex items-center shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartRename(entry)}
+                          className={`p-1 rounded transition-colors ${
+                            isSelected ? 'hover:bg-white/15 text-white/85' : 'hover:bg-[#e8ecf4] text-[#5e6375]'
+                          }`}
+                          title={t('Rename pose', 'Ganti nama pose')}
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDuplicateSavedPose(entry.id)}
+                          className={`p-1 rounded transition-colors ${
+                            isSelected ? 'hover:bg-white/15 text-white/85' : 'hover:bg-[#e8ecf4] text-[#5e6375]'
+                          }`}
+                          title={t('Duplicate pose', 'Duplikasi pose')}
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSavedPose(entry.id)}
+                          className={`p-1 rounded transition-colors ${
+                            isSelected
+                              ? 'hover:bg-rose-500/30 text-rose-200'
+                              : 'hover:bg-rose-50 text-rose-600'
+                          }`}
+                          title={t('Delete pose', 'Hapus pose')}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* JSON Export / Import for Unlimited Pose Backups */}
+        <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-[#e8ecf2]">
+          <button
+            type="button"
+            disabled={savedPoses.length === 0}
+            onClick={onExportPoses}
+            className="px-2 py-1 text-[10px] font-medium rounded border border-[#d6dce7] bg-[#f8f9fb] text-[#353949] hover:bg-[#eceff5] disabled:opacity-50 flex items-center justify-center gap-1"
+          >
+            <Download className="w-3 h-3" />
+            {t('Export JSON', 'Ekspor JSON')}
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="px-2 py-1 text-[10px] font-medium rounded border border-[#d6dce7] bg-[#f8f9fb] text-[#353949] hover:bg-[#eceff5] flex items-center justify-center gap-1"
+          >
+            <Upload className="w-3 h-3" />
+            {t('Import JSON', 'Impor JSON')}
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onImportPoses(file);
+              e.target.value = '';
+            }}
+          />
+        </div>
       </div>
     </div>
   );

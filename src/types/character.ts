@@ -414,6 +414,14 @@ export type AnimationId =
   | 'pose_martial_guard'
   | 'pose_leap_strike'
   | 'pose_relaxed_sit'
+  | 'pose_peace_sign'
+  | 'pose_thinking'
+  | 'pose_arms_crossed'
+  | 'pose_bow'
+  | 'pose_salute'
+  | 'pose_kneeling'
+  | 'pose_fashion_lookback'
+  | 'pose_hero_ready'
   | 'pose_custom_joint'
   | 'walking'
   | 'running'
@@ -464,6 +472,15 @@ export type ArticulatedJointId =
 
 export type JointRotationTuple = [number, number, number];
 export type JointPoseOverrides = Partial<Record<ArticulatedJointId, JointRotationTuple>>;
+
+export interface SavedPoseEntry {
+  id: string;
+  name: string;
+  baseAnimationId: AnimationId;
+  overrides: JointPoseOverrides;
+  hipsOffsetY: number;
+  updatedAt: string;
+}
 
 export type CameraViewId = 'front' | 'side' | 'back' | 'three_quarter' | 'face';
 export type ProjectionMode = 'perspective' | 'orthographic';

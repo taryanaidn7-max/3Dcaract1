@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   AnimationId,
@@ -15,6 +16,7 @@ import {
   CharacterConfig,
   CustomGLBAttachment,
   JointPoseOverrides,
+  JointRotationTuple,
   JointViewMode,
   ProjectionMode,
 } from '../types/character';
@@ -40,7 +42,11 @@ import {
   buildTopClothing,
   updateWindSkirts,
 } from '../engine/clothingBuilder';
-import { updateRigAnimation } from '../engine/animator';
+import {
+  getArticulatedBone,
+  getBaseJointRotation,
+  updateRigAnimation,
+} from '../engine/animator';
 import {
   downloadDataUrlPNG,
   exportCharacterGLB,
@@ -52,7 +58,11 @@ import {
   disposeCustomGLBMaterials,
   prepareImportedGLBForMaterials,
 } from '../engine/glbMaterials';
-import { createJointStickmanRig, JointStickmanRig } from '../engine/jointStickman';
+import {
+  ARTICULATED_JOINTS,
+  createJointStickmanRig,
+  JointStickmanRig,
+} from '../engine/jointStickman';
 
 export interface Viewport3DHandle {
   setCameraView: (view: CameraViewId) => void;
@@ -76,6 +86,9 @@ interface Viewport3DProps {
   selectedJoint: ArticulatedJointId | null;
   onSelectJoint: (joint: ArticulatedJointId | null) => void;
   jointOverrides: JointPoseOverrides;
+  onUpdateJointOverride: (joint: ArticulatedJointId, rot: JointRotationTuple) => void;
+  hipsOffsetY: number;
+  enableJointGizmo: boolean;
   showGrid: boolean;
   turntableSpin: boolean;
   customAttachments: CustomGLBAttachment[];
@@ -138,6 +151,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     selectedJoint,
     onSelectJoint,
     jointOverrides,
+    onUpdateJointOverride,
+    hipsOffsetY,
+    enableJointGizmo,
     showGrid,
     turntableSpin,
     customAttachments,
@@ -154,6 +170,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   const orthoCamRef = useRef<THREE.OrthographicCamera | null>(null);
   const activeCamRef = useRef<THREE.Camera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const transformControlsRef = useRef<TransformControls | null>(null);
+  const draggingJointRef = useRef<ArticulatedJointId | null>(null);
+  const gizmoDragEndTsRef = useRef<number>(0);
   const rigRef = useRef<HumanoidRig | null>(null);
   const matsRef = useRef<CharacterMaterialSet | null>(null);
   const skelHelperRef = useRef<THREE.SkeletonHelper | null>(null);
@@ -164,6 +183,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   const hoveredJointRef = useRef<ArticulatedJointId | null>(null);
   const onSelectJointRef = useRef(onSelectJoint);
   onSelectJointRef.current = onSelectJoint;
+  const onUpdateJointOverrideRef = useRef(onUpdateJointOverride);
+  onUpdateJointOverrideRef.current = onUpdateJointOverride;
   const savedMatGhostRef = useRef<
     Map<THREE.Material, { transparent: boolean; opacity: number; depthWrite: boolean }>
   >(new Map());
@@ -178,6 +199,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     jointViewMode,
     selectedJoint,
     jointOverrides,
+    hipsOffsetY,
+    enableJointGizmo,
     elapsed: 0,
   });
   animStateRef.current.animationId = animationId;
@@ -188,6 +211,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   animStateRef.current.jointViewMode = jointViewMode;
   animStateRef.current.selectedJoint = selectedJoint;
   animStateRef.current.jointOverrides = jointOverrides;
+  animStateRef.current.hipsOffsetY = hipsOffsetY;
+  animStateRef.current.enableJointGizmo = enableJointGizmo;
 
   const camTransitionRef = useRef<{
     active: boolean;
@@ -411,6 +436,51 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     scene.add(stickman.group);
     stickmanRef.current = stickman;
 
+    // Interactive 3D TransformControls rotation gizmo for direct bone posing
+    const tc = new TransformControls(perspCam, renderer.domElement);
+    tc.setMode('rotate');
+    tc.setSpace('local');
+    tc.setSize(0.42);
+    const tcHelper = tc.getHelper();
+    tcHelper.visible = false;
+    scene.add(tcHelper);
+    transformControlsRef.current = tc;
+
+    const handleGizmoDragging = (event: { value: unknown }) => {
+      const isDragging = Boolean(event.value);
+      controls.enabled = !isDragging;
+      if (isDragging) {
+        draggingJointRef.current = animStateRef.current.selectedJoint;
+        camTransitionRef.current.active = false;
+      } else {
+        draggingJointRef.current = null;
+        gizmoDragEndTsRef.current = performance.now();
+      }
+    };
+
+    const handleGizmoObjectChange = () => {
+      const jId = draggingJointRef.current;
+      const currentRig = rigRef.current;
+      if (!jId || !currentRig) return;
+      const bone = getArticulatedBone(currentRig, jId);
+      const anim = animStateRef.current;
+      const base = getBaseJointRotation(currentRig, anim.animationId, anim.elapsed, jId);
+      const meta = ARTICULATED_JOINTS.find((j) => j.id === jId);
+      const maxX = meta ? THREE.MathUtils.degToRad(meta.maxDeg[0]) : Math.PI;
+      const maxY = meta ? THREE.MathUtils.degToRad(meta.maxDeg[1]) : Math.PI;
+      const maxZ = meta ? THREE.MathUtils.degToRad(meta.maxDeg[2]) : Math.PI;
+
+      const delta: JointRotationTuple = [
+        THREE.MathUtils.clamp(bone.rotation.x - base[0], -maxX, maxX),
+        THREE.MathUtils.clamp(bone.rotation.y - base[1], -maxY, maxY),
+        THREE.MathUtils.clamp(bone.rotation.z - base[2], -maxZ, maxZ),
+      ];
+      onUpdateJointOverrideRef.current(jId, delta);
+    };
+
+    tc.addEventListener('dragging-changed', handleGizmoDragging);
+    tc.addEventListener('objectChange', handleGizmoObjectChange);
+
     // Interactive joint dot picking (only active when View Joint is enabled)
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
@@ -450,6 +520,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
 
     const handlePointerUp = (ev: PointerEvent) => {
       if (!animStateRef.current.showJointView || !stickmanRef.current || !activeCamRef.current) return;
+      if (draggingJointRef.current !== null || performance.now() - gizmoDragEndTsRef.current < 160) return;
       if (Math.hypot(ev.clientX - pointerDownX, ev.clientY - pointerDownY) > 6) return;
       updatePointerNdc(ev);
       raycaster.setFromCamera(pointerNdc, activeCamRef.current);
@@ -532,6 +603,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
           rawDt,
           10,
           anim.jointOverrides,
+          anim.hipsOffsetY,
+          draggingJointRef.current,
         );
 
         // Realistic periodic eye blink: smoothly squints each eye vertically around its own center until completely closed
@@ -631,6 +704,11 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      tc.removeEventListener('dragging-changed', handleGizmoDragging);
+      tc.removeEventListener('objectChange', handleGizmoObjectChange);
+      tc.detach();
+      tc.dispose();
+      transformControlsRef.current = null;
       controls.dispose();
       envTarget.dispose();
       backdropTex.dispose();
@@ -941,6 +1019,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       }
       controls.object = nextCam;
       controls.update();
+      if (transformControlsRef.current) {
+        transformControlsRef.current.camera = nextCam;
+      }
       activeCamRef.current = nextCam;
     }
   }, [projection]);
@@ -1010,6 +1091,24 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     if (gridHelperRef.current) gridHelperRef.current.visible = showGrid;
   }, [showGrid]);
 
+  // Attach/detach 3D TransformControls gizmo to the currently selected bone
+  useEffect(() => {
+    const tc = transformControlsRef.current;
+    const rig = rigRef.current;
+    if (!tc || !rig) return;
+    const helper = tc.getHelper();
+    if (showJointView && enableJointGizmo && selectedJoint) {
+      const bone = getArticulatedBone(rig, selectedJoint);
+      tc.attach(bone);
+      helper.visible = true;
+    } else {
+      tc.detach();
+      helper.visible = false;
+      draggingJointRef.current = null;
+      if (controlsRef.current) controlsRef.current.enabled = true;
+    }
+  }, [showJointView, enableJointGizmo, selectedJoint]);
+
   // Update transforms, bone parent & material shaders of custom imported GLB attachments live
   useEffect(() => {
     const rig = rigRef.current;
@@ -1061,9 +1160,11 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       const prevGrid = gridHelperRef.current?.visible ?? false;
       const prevSkel = skelHelperRef.current?.visible ?? false;
       const prevStick = stickmanRef.current?.group.visible ?? false;
+      const prevGizmo = transformControlsRef.current?.getHelper().visible ?? false;
       if (transparentBg) scene.background = null;
       if (gridHelperRef.current) gridHelperRef.current.visible = false;
       if (skelHelperRef.current) skelHelperRef.current.visible = false;
+      if (transformControlsRef.current) transformControlsRef.current.getHelper().visible = false;
       if (stickmanRef.current && jointViewMode !== 'stickman') {
         stickmanRef.current.setVisible(false);
       }
@@ -1074,6 +1175,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       scene.background = prevBg;
       if (gridHelperRef.current) gridHelperRef.current.visible = prevGrid;
       if (skelHelperRef.current) skelHelperRef.current.visible = prevSkel;
+      if (transformControlsRef.current) transformControlsRef.current.getHelper().visible = prevGizmo;
       if (stickmanRef.current) stickmanRef.current.setVisible(prevStick);
       renderer.render(scene, cam);
 

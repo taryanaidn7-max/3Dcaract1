@@ -41,6 +41,7 @@ import {
   MouthStyleId,
   NoseStyleId,
   SavedCharacterEntry,
+  SavedPoseEntry,
   ShoeStyleId,
   TexturePatternId,
   TopClothingStyleId,
@@ -100,12 +101,27 @@ interface BodyFacePanelProps {
   onToggleJointView: (show: boolean) => void;
   jointViewMode: JointViewMode;
   onChangeJointViewMode: (mode: JointViewMode) => void;
+  enableJointGizmo: boolean;
+  onToggleJointGizmo: (enabled: boolean) => void;
   selectedJoint: ArticulatedJointId | null;
   onSelectJoint: (joint: ArticulatedJointId | null) => void;
   jointOverrides: JointPoseOverrides;
   onUpdateJointOverride: (joint: ArticulatedJointId, rot: JointRotationTuple) => void;
   onResetJoint: (joint: ArticulatedJointId) => void;
   onResetAllJoints: () => void;
+  hipsOffsetY: number;
+  onChangeHipsOffsetY: (offset: number) => void;
+  savedPoses: SavedPoseEntry[];
+  activeSavedPoseId: string | null;
+  onSaveNewPose: (name: string) => void;
+  onUpdateSavedPose: (id: string) => void;
+  onLoadSavedPose: (entry: SavedPoseEntry) => void;
+  onRenameSavedPose: (id: string, name: string) => void;
+  onDuplicateSavedPose: (id: string) => void;
+  onDeleteSavedPose: (id: string) => void;
+  onStartNewPose: () => void;
+  onExportPoses: () => void;
+  onImportPoses: (file: File) => void;
   requestedSubTab?: 'body' | 'face' | 'poses' | 'modules' | null;
   onClearRequestedSubTab?: () => void;
 }
@@ -121,12 +137,27 @@ export function BodyFacePanel({
   onToggleJointView,
   jointViewMode,
   onChangeJointViewMode,
+  enableJointGizmo,
+  onToggleJointGizmo,
   selectedJoint,
   onSelectJoint,
   jointOverrides,
   onUpdateJointOverride,
   onResetJoint,
   onResetAllJoints,
+  hipsOffsetY,
+  onChangeHipsOffsetY,
+  savedPoses,
+  activeSavedPoseId,
+  onSaveNewPose,
+  onUpdateSavedPose,
+  onLoadSavedPose,
+  onRenameSavedPose,
+  onDuplicateSavedPose,
+  onDeleteSavedPose,
+  onStartNewPose,
+  onExportPoses,
+  onImportPoses,
   requestedSubTab,
   onClearRequestedSubTab,
 }: BodyFacePanelProps) {
@@ -223,6 +254,8 @@ export function BodyFacePanel({
               { id: 'pose_martial_guard', label: t('Fighter Guard', 'Siaga Petarung') },
               { id: 'pose_leap_strike', label: t('Flying Leap Strike', 'Serangan Lompat') },
               { id: 'pose_relaxed_sit', label: t('Relaxed Seated', 'Duduk Santai') },
+              { id: 'pose_hero_ready', label: t('Hero Ready', 'Siap Tempur') },
+              { id: 'pose_kneeling', label: t('Kneeling', 'Berlutut') },
               { id: 'pose_custom_joint', label: t('Custom Joint Base', 'Dasar Sendi Kustom') },
             ]}
           />
@@ -243,6 +276,12 @@ export function BodyFacePanel({
               { id: 'pose_cheerful', label: t('Cheerful Greeting', 'Sapaan Ceria') },
               { id: 'pose_shy', label: t('Shy / Coy', 'Malu-Malu') },
               { id: 'pose_curtsy', label: t('Elegant Curtsy', 'Hormat Anggun') },
+              { id: 'pose_peace_sign', label: t('Peace Sign', 'Pose Peace') },
+              { id: 'pose_thinking', label: t('Thinking', 'Berpikir') },
+              { id: 'pose_arms_crossed', label: t('Arms Crossed', 'Lipat Tangan') },
+              { id: 'pose_bow', label: t('Polite Bow', 'Membungkuk Hormat') },
+              { id: 'pose_salute', label: t('Salute', 'Hormat Tegas') },
+              { id: 'pose_fashion_lookback', label: t('Fashion Lookback', 'Noleh Elegan') },
             ]}
           />
 
@@ -251,14 +290,29 @@ export function BodyFacePanel({
             onToggleJointView={onToggleJointView}
             jointViewMode={jointViewMode}
             onChangeJointViewMode={onChangeJointViewMode}
+            enableJointGizmo={enableJointGizmo}
+            onToggleJointGizmo={onToggleJointGizmo}
             selectedJoint={selectedJoint}
             onSelectJoint={onSelectJoint}
             jointOverrides={jointOverrides}
             onUpdateJointOverride={onUpdateJointOverride}
             onResetJoint={onResetJoint}
             onResetAllJoints={onResetAllJoints}
+            hipsOffsetY={hipsOffsetY}
+            onChangeHipsOffsetY={onChangeHipsOffsetY}
             animationId={animationId}
             onSelectAnimation={onSelectAnimation}
+            savedPoses={savedPoses}
+            activeSavedPoseId={activeSavedPoseId}
+            onSaveNewPose={onSaveNewPose}
+            onUpdateSavedPose={onUpdateSavedPose}
+            onLoadSavedPose={onLoadSavedPose}
+            onRenameSavedPose={onRenameSavedPose}
+            onDuplicateSavedPose={onDuplicateSavedPose}
+            onDeleteSavedPose={onDeleteSavedPose}
+            onStartNewPose={onStartNewPose}
+            onExportPoses={onExportPoses}
+            onImportPoses={onImportPoses}
           />
 
           <SectionTitle title={t('Motion Animations', 'Animasi Gerakan')} />
