@@ -435,6 +435,187 @@ function addSleeveSet(
 }
 
 /**
+ * Densifies loft rings linearly so 3D sculpted fabric creases shade silky-smooth with zero faceting.
+ */
+function subdivideLoftRings(rings: LoftRing[], maxStep = 0.009): LoftRing[] {
+  if (rings.length < 2) return rings;
+  const out: LoftRing[] = [{ ...rings[0] }];
+  for (let i = 0; i < rings.length - 1; i++) {
+    const a = rings[i];
+    const b = rings[i + 1];
+    const dist = Math.abs(b.y - a.y);
+    if (dist > maxStep) {
+      const steps = Math.ceil(dist / maxStep);
+      for (let k = 1; k < steps; k++) {
+        const t = k / steps;
+        out.push({
+          y: THREE.MathUtils.lerp(a.y, b.y, t),
+          rx: THREE.MathUtils.lerp(a.rx, b.rx, t),
+          rz: THREE.MathUtils.lerp(a.rz, b.rz, t),
+          offsetX: THREE.MathUtils.lerp(a.offsetX ?? 0, b.offsetX ?? 0, t),
+          offsetZ: THREE.MathUtils.lerp(a.offsetZ ?? 0, b.offsetZ ?? 0, t),
+          backBulge: THREE.MathUtils.lerp(a.backBulge ?? 0, b.backBulge ?? 0, t),
+          frontBulge: THREE.MathUtils.lerp(a.frontBulge ?? 0, b.frontBulge ?? 0, t),
+          abTone: THREE.MathUtils.lerp(a.abTone ?? 0, b.abTone ?? 0, t),
+          latFlare: THREE.MathUtils.lerp(a.latFlare ?? 0, b.latFlare ?? 0, t),
+          pecBulge: THREE.MathUtils.lerp(a.pecBulge ?? 0, b.pecBulge ?? 0, t),
+          bustBulge: THREE.MathUtils.lerp(a.bustBulge ?? 0, b.bustBulge ?? 0, t),
+        });
+      }
+    }
+    out.push({ ...b });
+  }
+  return out;
+}
+
+/**
+ * Adds subtle outward-only sculpted 3D cloth folds to a fitted shirt bodice:
+ * - Soft horizontal gathering creases around waist & lower hem
+ * - Diagonal tension pull folds radiating gently from under both armpits
+ * - Subtle vertical/curved drape on lower back
+ * Never pushes vertices inward past skin so zero body clipping can occur.
+ */
+function applyShirtWrinkles(geom: THREE.BufferGeometry, bottomY: number, topY: number): void {
+  const pos = geom.attributes.position as THREE.BufferAttribute;
+  const spanY = Math.max(0.1, topY - bottomY);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const rHoriz = Math.hypot(x, z);
+    if (rHoriz < 0.015) continue;
+
+    const u = THREE.MathUtils.clamp((y - bottomY) / spanY, 0, 1);
+    // Keep collar & very bottom hem edge neat
+    const edgeFade =
+      THREE.MathUtils.smoothstep(u, 0.03, 0.16) *
+      (1 - THREE.MathUtils.smoothstep(u, 0.80, 0.96));
+    if (edgeFade <= 0.001) continue;
+
+    const ang = Math.atan2(x, z);
+    const absAng = Math.abs(ang);
+    const sideMask = THREE.MathUtils.smoothstep(absAng, 0.25, 1.05);
+    const frontMask = THREE.MathUtils.smoothstep(Math.cos(ang), -0.1, 0.7);
+    const backMask = THREE.MathUtils.smoothstep(-Math.cos(ang), 0.1, 0.8);
+
+    // 1. Soft waist/hem curved gathering folds (horizontal waves dipping gently toward front center)
+    const waistEnv = Math.exp(-Math.pow((u - 0.22) / 0.18, 2));
+    const wavePhase = (u * 26.0 + Math.cos(ang * 2.0) * 1.15);
+    const waistFold = Math.pow(0.5 + 0.5 * Math.sin(wavePhase), 1.45) * 0.0024 * waistEnv * (0.55 + 0.45 * sideMask);
+
+    // 2. Diagonal chest/armpit pull creases radiating inward-downward from underarms
+    const armEnv = Math.exp(-Math.pow((u - 0.58) / 0.19, 2)) * sideMask * (0.65 + 0.35 * frontMask);
+    const diagPhase = u * 30.0 - absAng * 3.4;
+    const armFold = Math.pow(0.5 + 0.5 * Math.sin(diagPhase), 1.75) * 0.0020 * armEnv;
+
+    // 3. Soft gentle back drape folds near lower-mid back
+    const backEnv = Math.exp(-Math.pow((u - 0.42) / 0.28, 2)) * backMask;
+    const backFold = Math.pow(0.5 + 0.5 * Math.cos(ang * 5.0 + u * 6.0), 1.5) * 0.0015 * backEnv;
+
+    const delta = (waistFold + armFold + backFold) * edgeFade;
+    if (delta > 0) {
+      const nx = x / rHoriz;
+      const nz = z / rHoriz;
+      pos.setXYZ(i, x + nx * delta, y, z + nz * delta);
+    }
+  }
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+}
+
+/**
+ * Adds subtle outward-only fabric gathering creases to short T-shirt sleeves.
+ */
+function applySleeveWrinkles(geom: THREE.BufferGeometry): void {
+  geom.computeBoundingBox();
+  const bb = geom.boundingBox;
+  if (!bb) return;
+  const minY = bb.min.y;
+  const spanY = Math.max(0.02, bb.max.y - minY);
+  const pos = geom.attributes.position as THREE.BufferAttribute;
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 0.01) continue;
+    const u = THREE.MathUtils.clamp((y - minY) / spanY, 0, 1);
+    const env = THREE.MathUtils.smoothstep(u, 0.08, 0.25) * (1 - THREE.MathUtils.smoothstep(u, 0.72, 0.94));
+    const ang = Math.atan2(x, z);
+    const fold = Math.pow(0.5 + 0.5 * Math.sin(u * 18.0 + ang * 2.0), 1.6) * 0.0014 * env;
+    if (fold > 0) {
+      pos.setXYZ(i, x + (x / r) * fold, y, z + (z / r) * fold);
+    }
+  }
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+}
+
+/**
+ * Adds outward-only sculpted 3D fabric wrinkles to casual pants legs:
+ * - Upper leg: subtle diagonal groin/hip V-whiskers + accordion creases just above knee
+ * - Lower leg: soft behind-the-knee folds + classic stacked bunching waves above the cuff
+ */
+function applyPantsWrinkles(
+  geom: THREE.BufferGeometry,
+  zone: 'upper' | 'lower',
+  legLen: number,
+  sideSign: number,
+): void {
+  const pos = geom.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 0.012) continue;
+    const ang = Math.atan2(x, z);
+    const frontMask = THREE.MathUtils.smoothstep(Math.cos(ang), -0.15, 0.75);
+    const backMask = THREE.MathUtils.smoothstep(-Math.cos(ang), -0.05, 0.75);
+
+    let delta = 0;
+    if (zone === 'upper') {
+      // Normalized downward along thigh [0 = hip top, 1 = knee]
+      const t = THREE.MathUtils.clamp((0.02 - y) / Math.max(0.08, legLen + 0.02), 0, 1);
+      // 1. Diagonal hip/groin tension whiskers fanning downward-outward from inner front thigh
+      const hipEnv = Math.exp(-Math.pow((t - 0.20) / 0.16, 2)) * frontMask;
+      const whiskerPhase = t * 28.0 + x * sideSign * 42.0;
+      const hipFold = Math.pow(0.5 + 0.5 * Math.sin(whiskerPhase), 1.65) * 0.0028 * hipEnv;
+
+      // 2. Soft knee-bend horizontal gathering creases right above knee
+      const kneeEnv = Math.exp(-Math.pow((t - 0.84) / 0.13, 2));
+      const kneeFold = Math.pow(0.5 + 0.5 * Math.sin(t * 36.0 + Math.cos(ang) * 0.9), 1.5) * 0.0025 * kneeEnv;
+
+      // 3. Soft vertical relaxed thigh drape along back/sides
+      const drapeEnv = Math.sin(t * Math.PI) * (0.45 + 0.55 * backMask);
+      const drapeFold = Math.pow(0.5 + 0.5 * Math.sin(ang * 3.0 + t * 5.0), 1.6) * 0.0012 * drapeEnv;
+
+      delta = (hipFold + kneeFold + drapeFold) * (1 - THREE.MathUtils.smoothstep(t, 0.92, 1.0));
+    } else {
+      // Normalized downward along shin [0 = knee, 1 = ankle cuff]
+      const t = THREE.MathUtils.clamp(-y / Math.max(0.08, legLen * 0.90), 0, 1);
+      // 1. Behind-the-knee & upper shin soft bend creases
+      const topKneeEnv = Math.exp(-Math.pow((t - 0.12) / 0.12, 2)) * (0.45 + 0.55 * backMask);
+      const topKneeFold = Math.pow(0.5 + 0.5 * Math.sin(t * 34.0 - Math.cos(ang) * 1.1), 1.55) * 0.0024 * topKneeEnv;
+
+      // 2. Classic stacked cloth bunching waves right above the jogger/ankle cuff
+      const cuffEnv = Math.exp(-Math.pow((t - 0.82) / 0.16, 2));
+      const cuffFold = Math.pow(0.5 + 0.5 * Math.sin(t * 42.0 + Math.sin(ang * 2.0) * 0.85), 1.35) * 0.0032 * cuffEnv;
+
+      delta = (topKneeFold + cuffFold) * THREE.MathUtils.smoothstep(t, 0.02, 0.08) * (1 - THREE.MathUtils.smoothstep(t, 0.95, 1.0));
+    }
+
+    if (delta > 0) {
+      pos.setXYZ(i, x + (x / r) * delta, y, z + (z / r) * delta);
+    }
+  }
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+}
+
+/**
  * 1. TOP CLOTHING (All 10 requested tops; bottom hem diameter ALWAYS dynamically follows hip size!)
  */
 export function buildTopClothing(
@@ -771,6 +952,7 @@ export function buildTopClothing(
     mat: THREE.Material,
     closedCollar = true,
     overPantsFlare = true,
+    wrinkled = false,
   ) => {
     const p = pad + extraPad;
     const lowerPad = pad * 0.86 + extraPad * 0.52;
@@ -840,12 +1022,13 @@ export function buildTopClothing(
     }
 
     const smoothedRings = smoothGarmentLowerProfile(rings, isMale ? 0.055 : 0.045);
+    const finalRings = wrinkled ? subdivideLoftRings(smoothedRings, 0.009) : smoothedRings;
+    const bodiceGeom = createSculptedLoft(finalRings, wrinkled ? 52 : 44, true, true);
+    if (wrinkled) {
+      applyShirtWrinkles(bodiceGeom, bottomY, topY);
+    }
 
-    return makeMesh(
-      createSculptedLoft(smoothedRings, 44, true, true),
-      mat,
-      'TopBodice',
-    );
+    return makeMesh(bodiceGeom, mat, 'TopBodice');
   };
 
   // Adds a crisp, flush stitched bottom fabric hem lip matching the exact hip-following bodice contour
@@ -1108,7 +1291,7 @@ export function buildTopClothing(
     tSlot.add(waistSeam);
   } else if (style === 't_shirt') {
     const teeBottomY = shiftBottom(-0.062);
-    tSlot.add(buildFittedBodice(teeBottomY, collarY, 0.004, mats.topMain, true, true));
+    tSlot.add(buildFittedBodice(teeBottomY, collarY, 0.004, mats.topMain, true, true, true));
     const b = computeBodiceBottomRadii(teeBottomY, 0.004, true);
     addBottomHemEdge(teeBottomY + 0.001, b.rx, b.rz, b.offsetZ, mats.topMain, 0.0024);
     const collar = makeMesh(new THREE.TorusGeometry(collarR, 0.0072, 12, 28), mats.topAccent, 'TShirtCollar');
@@ -1117,6 +1300,14 @@ export function buildTopClothing(
     collar.position.set(0, collarY, collarZ);
     tSlot.add(collar);
     addSleeveSet(rig, 'short', mats.topMain, mats.topAccent, sc, bodyType);
+    // Subtle matching cuff/fold creases on T-Shirt short sleeves
+    [rig.slots.clothLeftUpperArm, rig.slots.clothRightUpperArm].forEach((armSlot) => {
+      armSlot.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh && obj.name.includes('Sleeve')) {
+          applySleeveWrinkles((obj as THREE.Mesh).geometry);
+        }
+      });
+    });
   } else if (style === 'blouse') {
     const blouseBottomY = shiftBottom(-0.058);
     tSlot.add(buildFittedBodice(blouseBottomY, collarY, 0.0035, mats.topMain, true, true));
@@ -3895,26 +4086,28 @@ export function buildBottomClothing(
       const kneeRx = 0.0405 + calfBoost + p;
       const kneeRz = 0.0415 + calfBoost + p;
 
-      const uPant = makeMesh(
-        createSculptedLoft(
-          [
-            { y: 0.056, rx: 0.046 + legBoost * 0.65 + p * 0.55, rz: 0.051 + legBoost * 0.45 + p * 0.55, offsetX: -s * (isMale ? 0.015 : 0.016), offsetZ: -0.005 },
-            { y: 0.024, rx: 0.056 + legBoost * 0.75 + p * 0.78, rz: 0.059 + legBoost * 0.60 + p * 0.78, offsetX: -s * (isMale ? 0.008 : 0.009), offsetZ: -0.005, backBulge: 0.005 },
-            { y: -0.012, rx: 0.060 + legBoost * 0.90 + p * 0.88, rz: 0.062 + legBoost * 0.80 + p * 0.84, offsetX: -s * (isMale ? 0.003 : 0.004), offsetZ: -0.004, backBulge: 0.005 },
-            { y: -0.056, rx: 0.060 + legBoost + p * 0.96, rz: 0.062 + legBoost + p * 0.92, offsetX: -s * 0.001, offsetZ: 0.000, frontBulge: isMale ? 0.006 : 0.003, backBulge: 0.004 },
-            { y: -uLegLen * 0.48, rx: 0.055 + legBoost + p, rz: 0.057 + legBoost + p, offsetX: 0, offsetZ: 0.004, frontBulge: isMale ? 0.006 : 0.0035 },
-            { y: -uLegLen * 0.80, rx: 0.0455 + calfBoost + p, rz: 0.047 + calfBoost + p, offsetX: 0, offsetZ: 0.0025 },
-            { y: -uLegLen * 0.94, rx: kneeRx + 0.001, rz: kneeRz + 0.001, offsetX: 0, offsetZ: 0.0013 },
-            { y: -uLegLen, rx: kneeRx, rz: kneeRz, offsetX: 0, offsetZ: 0.001 },
-            { y: -uLegLen - 0.010, rx: kneeRx - 0.0018, rz: kneeRz - 0.0018, offsetX: 0, offsetZ: 0.001 },
-          ],
-          32,
-          false,
-          true,
-        ),
-        mats.bottomMain,
-        `PantUpper_${s > 0 ? 'L' : 'R'}`,
+      const isWrinkledPantSample = style === 'casual_pants';
+      const uPantRings = [
+        { y: 0.056, rx: 0.046 + legBoost * 0.65 + p * 0.55, rz: 0.051 + legBoost * 0.45 + p * 0.55, offsetX: -s * (isMale ? 0.015 : 0.016), offsetZ: -0.005 },
+        { y: 0.024, rx: 0.056 + legBoost * 0.75 + p * 0.78, rz: 0.059 + legBoost * 0.60 + p * 0.78, offsetX: -s * (isMale ? 0.008 : 0.009), offsetZ: -0.005, backBulge: 0.005 },
+        { y: -0.012, rx: 0.060 + legBoost * 0.90 + p * 0.88, rz: 0.062 + legBoost * 0.80 + p * 0.84, offsetX: -s * (isMale ? 0.003 : 0.004), offsetZ: -0.004, backBulge: 0.005 },
+        { y: -0.056, rx: 0.060 + legBoost + p * 0.96, rz: 0.062 + legBoost + p * 0.92, offsetX: -s * 0.001, offsetZ: 0.000, frontBulge: isMale ? 0.006 : 0.003, backBulge: 0.004 },
+        { y: -uLegLen * 0.48, rx: 0.055 + legBoost + p, rz: 0.057 + legBoost + p, offsetX: 0, offsetZ: 0.004, frontBulge: isMale ? 0.006 : 0.0035 },
+        { y: -uLegLen * 0.80, rx: 0.0455 + calfBoost + p, rz: 0.047 + calfBoost + p, offsetX: 0, offsetZ: 0.0025 },
+        { y: -uLegLen * 0.94, rx: kneeRx + 0.001, rz: kneeRz + 0.001, offsetX: 0, offsetZ: 0.0013 },
+        { y: -uLegLen, rx: kneeRx, rz: kneeRz, offsetX: 0, offsetZ: 0.001 },
+        { y: -uLegLen - 0.010, rx: kneeRx - 0.0018, rz: kneeRz - 0.0018, offsetX: 0, offsetZ: 0.001 },
+      ];
+      const uPantGeom = createSculptedLoft(
+        isWrinkledPantSample ? subdivideLoftRings(uPantRings, 0.009) : uPantRings,
+        isWrinkledPantSample ? 40 : 32,
+        false,
+        true,
       );
+      if (isWrinkledPantSample) {
+        applyPantsWrinkles(uPantGeom, 'upper', uLegLen, s);
+      }
+      const uPant = makeMesh(uPantGeom, mats.bottomMain, `PantUpper_${s > 0 ? 'L' : 'R'}`);
       uSlot.add(uPant);
 
       // Seamless pant knee joint cap so straight & bent knees have zero step, seam, or gap
@@ -3923,23 +4116,24 @@ export function buildBottomClothing(
       pantKnee.position.set(0, -uLegLen, 0.001);
       uSlot.add(pantKnee);
 
-      const lPant = makeMesh(
-        createSculptedLoft(
-          [
-            { y: 0.010, rx: kneeRx - 0.0018, rz: kneeRz - 0.0018, offsetZ: 0.001 },
-            { y: 0.000, rx: kneeRx, rz: kneeRz, offsetZ: 0.001 },
-            { y: -lLegLen * 0.10, rx: kneeRx - 0.0004, rz: kneeRz - 0.0004, offsetZ: 0.000 },
-            { y: -lLegLen * 0.28, rx: 0.041 + calfBoost + p, rz: 0.043 + calfBoost + p, offsetZ: -0.0045, backBulge: isMale ? 0.009 : 0.007 },
-            { y: -lLegLen * 0.56, rx: 0.0375 + calfBoost * 0.85 + p, rz: 0.0395 + calfBoost * 0.85 + p, offsetZ: -0.009, backBulge: isMale ? 0.005 : 0.004 },
-            { y: -lLegLen * 0.90, rx: 0.034 + calfBoost * 0.70 + p * (style === 'casual_pants' ? 0.72 : 1.0), rz: 0.036 + calfBoost * 0.70 + p * (style === 'casual_pants' ? 0.72 : 1.0), offsetZ: -0.0115 },
-          ],
-          32,
-          false,
-          true,
-        ),
-        mats.bottomMain,
-        `PantLower_${s > 0 ? 'L' : 'R'}`,
+      const lPantRings = [
+        { y: 0.010, rx: kneeRx - 0.0018, rz: kneeRz - 0.0018, offsetZ: 0.001 },
+        { y: 0.000, rx: kneeRx, rz: kneeRz, offsetZ: 0.001 },
+        { y: -lLegLen * 0.10, rx: kneeRx - 0.0004, rz: kneeRz - 0.0004, offsetZ: 0.000 },
+        { y: -lLegLen * 0.28, rx: 0.041 + calfBoost + p, rz: 0.043 + calfBoost + p, offsetZ: -0.0045, backBulge: isMale ? 0.009 : 0.007 },
+        { y: -lLegLen * 0.56, rx: 0.0375 + calfBoost * 0.85 + p, rz: 0.0395 + calfBoost * 0.85 + p, offsetZ: -0.009, backBulge: isMale ? 0.005 : 0.004 },
+        { y: -lLegLen * 0.90, rx: 0.034 + calfBoost * 0.70 + p * (style === 'casual_pants' ? 0.72 : 1.0), rz: 0.036 + calfBoost * 0.70 + p * (style === 'casual_pants' ? 0.72 : 1.0), offsetZ: -0.0115 },
+      ];
+      const lPantGeom = createSculptedLoft(
+        isWrinkledPantSample ? subdivideLoftRings(lPantRings, 0.009) : lPantRings,
+        isWrinkledPantSample ? 40 : 32,
+        false,
+        true,
       );
+      if (isWrinkledPantSample) {
+        applyPantsWrinkles(lPantGeom, 'lower', lLegLen, s);
+      }
+      const lPant = makeMesh(lPantGeom, mats.bottomMain, `PantLower_${s > 0 ? 'L' : 'R'}`);
       lSlot.add(lPant);
 
       // Rolled cuff on jeans / jogger cuff on casual pants
