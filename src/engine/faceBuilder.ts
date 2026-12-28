@@ -23,7 +23,7 @@ const HEAD_FRONT_SURFACE_RINGS_FEMALE: HeadFrontSurfaceRing[] = [
   { y: 0.020, rx: 0.058, rz: 0.074, offsetZ: 0.014, jawTaper: 0.006, cheekFull: 0, frontBulge: 0, noseRidgeSmall: 0, noseRidgeLarge: 0, noseWidthMult: 1 },
   { y: 0.043, rx: 0.087, rz: 0.102, offsetZ: -0.001, jawTaper: 0, cheekFull: 0.007, frontBulge: 0, noseRidgeSmall: 0, noseRidgeLarge: 0, noseWidthMult: 1 },
   { y: 0.055, rx: 0.098, rz: 0.108, offsetZ: -0.0045, jawTaper: 0, cheekFull: 0.009, frontBulge: 0, noseRidgeSmall: 0, noseRidgeLarge: 0, noseWidthMult: 1 },
-  { y: 0.062, rx: 0.103, rz: 0.112, offsetZ: -0.007, jawTaper: 0, cheekFull: 0.009, frontBulge: 0, noseRidgeSmall: 0.0034, noseRidgeLarge: 0.0050, noseWidthMult: 0.90 },
+  { y: 0.062, rx: 0.103, rz: 0.112, offsetZ: -0.007, jawTaper: 0, cheekFull: 0.009, frontBulge: 0, noseRidgeSmall: 0.0052, noseRidgeLarge: 0.0074, noseWidthMult: 0.90 },
   { y: 0.071, rx: 0.107, rz: 0.116, offsetZ: -0.009, jawTaper: 0, cheekFull: 0.008, frontBulge: 0, noseRidgeSmall: 0.0132, noseRidgeLarge: 0.0172, noseWidthMult: 1.0 },
   { y: 0.085, rx: 0.111, rz: 0.119, offsetZ: -0.014, jawTaper: 0, cheekFull: 0.005, frontBulge: 0, noseRidgeSmall: 0.0055, noseRidgeLarge: 0.0088, noseWidthMult: 0.84 },
   { y: 0.103, rx: 0.113, rz: 0.122, offsetZ: -0.019, jawTaper: 0, cheekFull: 0.002, frontBulge: 0, noseRidgeSmall: 0.0008, noseRidgeLarge: 0.0024, noseWidthMult: 0.76 },
@@ -36,7 +36,7 @@ const HEAD_FRONT_SURFACE_RINGS_MALE: HeadFrontSurfaceRing[] = [
   { y: 0.022, rx: 0.068, rz: 0.080, offsetZ: 0.013, jawTaper: 0.008, cheekFull: 0, frontBulge: 0, noseRidgeSmall: 0, noseRidgeLarge: 0, noseWidthMult: 1 },
   { y: 0.044, rx: 0.091, rz: 0.103, offsetZ: -0.001, jawTaper: 0.003, cheekFull: 0.003, frontBulge: 0, noseRidgeSmall: 0, noseRidgeLarge: 0, noseWidthMult: 1 },
   { y: 0.056, rx: 0.099, rz: 0.109, offsetZ: -0.0045, jawTaper: 0, cheekFull: 0.004, frontBulge: 0, noseRidgeSmall: 0, noseRidgeLarge: 0, noseWidthMult: 1 },
-  { y: 0.064, rx: 0.104, rz: 0.113, offsetZ: -0.007, jawTaper: 0, cheekFull: 0.004, frontBulge: 0, noseRidgeSmall: 0.0038, noseRidgeLarge: 0.0056, noseWidthMult: 0.90 },
+  { y: 0.064, rx: 0.104, rz: 0.113, offsetZ: -0.007, jawTaper: 0, cheekFull: 0.004, frontBulge: 0, noseRidgeSmall: 0.0058, noseRidgeLarge: 0.0082, noseWidthMult: 0.90 },
   { y: 0.073, rx: 0.107, rz: 0.116, offsetZ: -0.009, jawTaper: 0, cheekFull: 0.004, frontBulge: 0, noseRidgeSmall: 0.0140, noseRidgeLarge: 0.0180, noseWidthMult: 1.0 },
   { y: 0.087, rx: 0.110, rz: 0.119, offsetZ: -0.014, jawTaper: 0, cheekFull: 0.002, frontBulge: 0, noseRidgeSmall: 0.0062, noseRidgeLarge: 0.0098, noseWidthMult: 0.86 },
   { y: 0.105, rx: 0.112, rz: 0.122, offsetZ: -0.019, jawTaper: 0, cheekFull: 0, frontBulge: 0, noseRidgeSmall: 0.0012, noseRidgeLarge: 0.0030, noseWidthMult: 0.78 },
@@ -177,7 +177,7 @@ export function buildFaceEyes(
     mesh.name = side > 0 ? 'LeftDrawnEye' : 'RightDrawnEye';
     mesh.position.set(0, centerY, 0);
     mesh.castShadow = false;
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = false;
     mesh.renderOrder = 2;
 
     slot.add(mesh);
@@ -242,7 +242,7 @@ export function buildFaceEyebrows(
     const mesh = new THREE.Mesh(geom, mat);
     mesh.name = side > 0 ? 'LeftDrawnEyebrow' : 'RightDrawnEyebrow';
     mesh.castShadow = false;
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = false;
     mesh.renderOrder = 3;
 
     slot.add(mesh);
@@ -289,7 +289,7 @@ export function buildFaceNose(
   const mesh = new THREE.Mesh(geom, mats.noseDecal);
   mesh.name = 'DrawnNoseLine';
   mesh.castShadow = false;
-  mesh.receiveShadow = true;
+  mesh.receiveShadow = false;
   mesh.renderOrder = 3;
   slot.add(mesh);
 }
@@ -330,7 +330,7 @@ export function buildFaceMouth(
   const mesh = new THREE.Mesh(geom, mats.mouthDecal);
   mesh.name = 'DrawnMouth';
   mesh.castShadow = false;
-  mesh.receiveShadow = true;
+  mesh.receiveShadow = false;
   mesh.renderOrder = 2;
 
   slot.add(mesh);

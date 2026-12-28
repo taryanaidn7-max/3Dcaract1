@@ -188,45 +188,20 @@ function makeHairAlbedoTexture(
 
 function makeHeadBlushTexture(
   skinHex: string,
-  blushHex: string,
-  strength: number,
+  _blushHex: string,
+  _strength: number,
   anisotropy: number,
 ): THREE.CanvasTexture {
-  const w = 512;
-  const h = 512;
+  const w = 16;
+  const h = 16;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
+  // Pure uniform base skin tone with zero cheek-to-cheek stripe or patchy blush bands
   ctx.fillStyle = skinHex;
   ctx.fillRect(0, 0, w, h);
-
-  // UV layout for our sculpted lathe/lofted head: u=0.5 is front (+Z), v=0.5 is mid-face
-  const blush = new THREE.Color(blushHex);
-  const r = Math.round(blush.r * 255);
-  const g = Math.round(blush.g * 255);
-  const b = Math.round(blush.b * 255);
-  const alpha = Math.min(0.55, 0.18 + strength * 0.36);
-
-  const drawCheek = (cx: number, cy: number, rx: number) => {
-    const grd = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
-    grd.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
-    grd.addColorStop(0.6, `rgba(${r},${g},${b},${alpha * 0.4})`);
-    grd.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    ctx.fillStyle = grd;
-    ctx.beginPath();
-    ctx.arc(cx, cy, rx, 0, Math.PI * 2);
-    ctx.fill();
-  };
-
-  // Left & right soft porcelain doll cheeks + warm nose/ear/chin subsurface glow
-  drawCheek(w * 0.415, h * 0.64, 48);
-  drawCheek(w * 0.585, h * 0.64, 48);
-  drawCheek(w * 0.5, h * 0.62, 26);
-  // Subtle rosy warmth around lower jaw & rear occiput shadow zone
-  drawCheek(w * 0.25, h * 0.60, 42);
-  drawCheek(w * 0.75, h * 0.60, 42);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -341,28 +316,29 @@ export function createCharacterMaterials(
     if (t) textures.push(t);
   });
 
-  // Gentle warm rosy subsurface tint in deepest shadows without washing out 3D body contours
-  const sssEmissive = new THREE.Color(config.materials.skinBlushColor).multiplyScalar(0.18);
+  // Clean harmonious self-tinted subsurface warmth matching the chosen skin color identically on face, ears, neck & body
+  const baseSkinCol = new THREE.Color(config.materials.skinColor);
+  const sssEmissive = baseSkinCol.clone().multiplyScalar(0.08);
+  const skinSheenCol = baseSkinCol.clone().lerp(new THREE.Color('#fff7f2'), 0.25);
 
   const skin = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(config.materials.skinColor),
+    color: baseSkinCol,
     emissive: sssEmissive,
-    emissiveIntensity: 0.10,
-    sheen: 0.24,
-    sheenRoughness: 0.72,
-    sheenColor: new THREE.Color('#f2bfb6'),
+    emissiveIntensity: 0.14,
+    sheen: 0.18,
+    sheenRoughness: 0.78,
+    sheenColor: skinSheenCol,
   });
   applySurface(skin, config.materials.skinSurface, skinBump, 0.0015);
   skin.envMapIntensity = 0.16 + config.materials.skinSurface.highlightIntensity * 0.22;
 
   const headSkin = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#ffffff'),
-    map: headMap,
-    emissive: sssEmissive,
-    emissiveIntensity: 0.10,
-    sheen: 0.26,
-    sheenRoughness: 0.70,
-    sheenColor: new THREE.Color('#f2bfb6'),
+    color: baseSkinCol.clone(),
+    emissive: sssEmissive.clone(),
+    emissiveIntensity: 0.14,
+    sheen: 0.18,
+    sheenRoughness: 0.78,
+    sheenColor: skinSheenCol.clone(),
   });
   applySurface(headSkin, config.materials.skinSurface, skinBump, 0.0015);
   headSkin.envMapIntensity = 0.16 + config.materials.skinSurface.highlightIntensity * 0.22;

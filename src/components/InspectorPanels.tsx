@@ -317,6 +317,16 @@ export function BodyFacePanel({
             </button>
           </div>
 
+          <SectionTitle title={t('Skin Color', 'Warna Kulit')} />
+          <ColorField
+            label={t('Skin Tone', 'Warna Dasar Kulit')}
+            value={config.materials.skinColor}
+            onChange={(skinColor) =>
+              onChange((prev) => ({ ...prev, materials: { ...prev.materials, skinColor } }))
+            }
+            swatches={SKIN_SWATCHES}
+          />
+
           <SectionTitle
             title={t('Body Presets', 'Preset Tubuh')}
             action={
@@ -368,6 +378,17 @@ export function BodyFacePanel({
 
       {subTab === 'face' && (
         <div>
+          <div className="mb-2.5 pb-2 border-b border-[#e5e9f1]">
+            <ColorField
+              label={t('Skin Color', 'Warna Kulit')}
+              value={config.materials.skinColor}
+              onChange={(skinColor) =>
+                onChange((prev) => ({ ...prev, materials: { ...prev.materials, skinColor } }))
+              }
+              swatches={SKIN_SWATCHES}
+            />
+          </div>
+
           <SegmentedSubTabs
             active={facePart}
             onChange={setFacePart}
@@ -1696,7 +1717,7 @@ export function MaterialsPanel({ config, onChange }: MaterialsPanelProps) {
 
       {target === 'skin' && (
         <div>
-          <SectionTitle title={t('Skin Tone & Porcelain Blush', 'Warna Kulit & Perona')} />
+          <SectionTitle title={t('Skin Color', 'Warna Kulit')} />
           <ColorField
             label={t('Skin Base Color', 'Warna Dasar Kulit')}
             value={config.materials.skinColor}
@@ -1704,13 +1725,6 @@ export function MaterialsPanel({ config, onChange }: MaterialsPanelProps) {
               onChange((prev) => ({ ...prev, materials: { ...prev.materials, skinColor } }))
             }
             swatches={SKIN_SWATCHES}
-          />
-          <ColorField
-            label={t('Cheek & Soft Blush Tint', 'Warna Perona Pipi')}
-            value={config.materials.skinBlushColor}
-            onChange={(skinBlushColor) =>
-              onChange((prev) => ({ ...prev, materials: { ...prev.materials, skinBlushColor } }))
-            }
           />
         </div>
       )}

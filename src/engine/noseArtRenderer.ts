@@ -36,94 +36,57 @@ export function createDrawnNoseTexture(
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = `rgba(${r},${g},${b},0.94)`;
-  ctx.fillStyle = `rgba(${r},${g},${b},0.94)`;
+  ctx.strokeStyle = `rgba(${r},${g},${b},0.68)`;
+  ctx.fillStyle = `rgba(${r},${g},${b},0.68)`;
 
   const cx = w * 0.5;
   const cy = h * 0.52;
 
   if (style === 'angle_left') {
-    // Classic anime `<` drawn nose line (slightly angled, tapering gracefully)
-    ctx.lineWidth = strokeW;
+    // Classic anime `<` drawn nose line (clean crisp stroke, zero dark shadow fill under nose)
+    ctx.lineWidth = strokeW * 0.85;
     ctx.beginPath();
-    ctx.moveTo(cx + 18, cy - 42);
-    ctx.quadraticCurveTo(cx - 8, cy - 8, cx - 22, cy + 8);
-    ctx.quadraticCurveTo(cx - 4, cy + 20, cx + 16, cy + 32);
+    ctx.moveTo(cx + 14, cy - 38);
+    ctx.quadraticCurveTo(cx - 6, cy - 6, cx - 18, cy + 8);
+    ctx.quadraticCurveTo(cx - 4, cy + 18, cx + 10, cy + 26);
     ctx.stroke();
-
-    // Subtle soft warm cast tint inside the angle
-    ctx.fillStyle = `rgba(${r},${g},${b},0.14)`;
-    ctx.beginPath();
-    ctx.moveTo(cx + 18, cy - 42);
-    ctx.quadraticCurveTo(cx - 8, cy - 8, cx - 22, cy + 8);
-    ctx.quadraticCurveTo(cx - 4, cy + 20, cx + 16, cy + 32);
-    ctx.closePath();
-    ctx.fill();
   } else if (style === 'angle_right') {
-    // Mirrored anime `>` drawn nose line
-    ctx.lineWidth = strokeW;
+    // Mirrored anime `>` drawn nose line (clean crisp stroke, zero dark shadow fill under nose)
+    ctx.lineWidth = strokeW * 0.85;
     ctx.beginPath();
-    ctx.moveTo(cx - 18, cy - 42);
-    ctx.quadraticCurveTo(cx + 8, cy - 8, cx + 22, cy + 8);
-    ctx.quadraticCurveTo(cx + 4, cy + 20, cx - 16, cy + 32);
+    ctx.moveTo(cx - 14, cy - 38);
+    ctx.quadraticCurveTo(cx + 6, cy - 6, cx + 18, cy + 8);
+    ctx.quadraticCurveTo(cx + 4, cy + 18, cx - 10, cy + 26);
     ctx.stroke();
-
-    ctx.fillStyle = `rgba(${r},${g},${b},0.14)`;
-    ctx.beginPath();
-    ctx.moveTo(cx - 18, cy - 42);
-    ctx.quadraticCurveTo(cx + 8, cy - 8, cx + 22, cy + 8);
-    ctx.quadraticCurveTo(cx + 4, cy + 20, cx - 16, cy + 32);
-    ctx.closePath();
-    ctx.fill();
   } else if (style === 'bridge_angle') {
-    // Shonen/Seinen crisp bridge stroke descending into `<` nose tip
-    ctx.lineWidth = strokeW * 0.82;
+    // Shonen/Seinen crisp bridge stroke descending into subtle `<` nose tip
+    ctx.lineWidth = strokeW * 0.72;
     ctx.beginPath();
-    ctx.moveTo(cx + 12, cy - 78);
-    ctx.quadraticCurveTo(cx + 4, cy - 34, cx - 20, cy + 12);
-    ctx.lineTo(cx + 14, cy + 30);
+    ctx.moveTo(cx + 10, cy - 72);
+    ctx.quadraticCurveTo(cx + 3, cy - 30, cx - 16, cy + 10);
+    ctx.lineTo(cx + 10, cy + 24);
     ctx.stroke();
-
-    // Tiny subtle nostril accent opposite tip
-    ctx.beginPath();
-    ctx.arc(cx + 28, cy + 20, Math.max(2.2, strokeW * 0.28), 0, Math.PI * 2);
-    ctx.fill();
   } else if (style === 'soft_shadow_l') {
-    // Soft anime cel-shaded `<` nose shadow triangle + crisp edge line
-    ctx.fillStyle = `rgba(${r},${g},${b},0.34)`;
+    // Delicate clean anime nose edge stroke (no heavy dark mustache shadow fill)
+    ctx.lineWidth = strokeW * 0.78;
     ctx.beginPath();
-    ctx.moveTo(cx + 10, cy - 58);
-    ctx.quadraticCurveTo(cx - 6, cy - 12, cx - 24, cy + 10);
-    ctx.lineTo(cx + 16, cy + 30);
-    ctx.quadraticCurveTo(cx + 6, cy - 6, cx + 10, cy - 58);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.lineWidth = strokeW * 0.9;
-    ctx.beginPath();
-    ctx.moveTo(cx + 10, cy - 56);
-    ctx.quadraticCurveTo(cx - 6, cy - 12, cx - 24, cy + 10);
-    ctx.lineTo(cx + 14, cy + 29);
+    ctx.moveTo(cx + 10, cy - 52);
+    ctx.quadraticCurveTo(cx - 5, cy - 10, cx - 20, cy + 8);
+    ctx.lineTo(cx + 10, cy + 24);
     ctx.stroke();
   } else if (style === 'dot_minimal') {
     // Minimal cute anime nose dot / micro-slash
-    ctx.lineWidth = strokeW * 0.95;
+    ctx.lineWidth = strokeW * 0.82;
     ctx.beginPath();
-    ctx.moveTo(cx - 6, cy - 8);
-    ctx.quadraticCurveTo(cx - 10, cy + 4, cx + 2, cy + 12);
+    ctx.moveTo(cx - 5, cy - 6);
+    ctx.quadraticCurveTo(cx - 8, cy + 4, cx + 2, cy + 10);
     ctx.stroke();
   } else if (style === 'button_arc') {
-    // Soft curved button-nose underscore arc + delicate nostril dashes
-    ctx.lineWidth = strokeW * 0.88;
+    // Delicate vertical/angled tip highlight tick (no horizontal mustache curve under nose)
+    ctx.lineWidth = strokeW * 0.72;
     ctx.beginPath();
-    ctx.moveTo(cx - 20, cy + 10);
-    ctx.quadraticCurveTo(cx, cy + 22, cx + 20, cy + 10);
-    ctx.stroke();
-
-    ctx.lineWidth = strokeW * 0.65;
-    ctx.beginPath();
-    ctx.moveTo(cx - 4, cy - 16);
-    ctx.lineTo(cx - 8, cy + 2);
+    ctx.moveTo(cx - 2, cy - 14);
+    ctx.quadraticCurveTo(cx - 8, cy + 2, cx + 2, cy + 12);
     ctx.stroke();
   }
 
