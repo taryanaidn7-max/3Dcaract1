@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ROOM_BOUNDS } from '../types/game';
-import coastalWindowDayUrl from '../assets/images/coastal_window_day_1798473445226.jpg';
-import coastalWindowNightUrl from '../assets/images/coastal_window_night_1798473445518.jpg';
+import coastalWindowDayUrl from '../assets/images/bay_sideview_day_1798476898749.jpg';
+import coastalWindowNightUrl from '../assets/images/bay_sideview_night_1798476898984.jpg';
 import {
   createRoomItemManager,
   DecorLibraryContext,
@@ -120,10 +120,18 @@ export function buildBedroomScene(
   const texLoader = new THREE.TextureLoader();
   const dayTex = track(texLoader.load(coastalWindowDayUrl));
   dayTex.colorSpace = THREE.SRGBColorSpace;
+  dayTex.wrapS = THREE.ClampToEdgeWrapping;
+  dayTex.wrapT = THREE.ClampToEdgeWrapping;
+  dayTex.repeat.set(0.58, 0.58);
+  dayTex.offset.set(0.16, 0.28);
   dayTex.anisotropy = maxAniso;
 
   const nightTex = track(texLoader.load(coastalWindowNightUrl));
   nightTex.colorSpace = THREE.SRGBColorSpace;
+  nightTex.wrapS = THREE.ClampToEdgeWrapping;
+  nightTex.wrapT = THREE.ClampToEdgeWrapping;
+  nightTex.repeat.set(0.77, 0.77);
+  nightTex.offset.set(0.22, 0.15);
   nightTex.anisotropy = maxAniso;
 
   const floorTex = track(makeWoodTexture('#c79f77', '#8b623b', maxAniso, 10));
@@ -294,7 +302,7 @@ export function buildBedroomScene(
     new THREE.MeshBasicMaterial({ color: '#ff9e5e', transparent: true, opacity: 0, depthWrite: false }),
   );
 
-  const backdropY = winBottomY + winH / 2 - 0.04;
+  const backdropY = winBottomY + winH / 2 - 0.14;
   const windowDayMesh = new THREE.Mesh(backdropGeo, windowDayMat);
   windowDayMesh.position.set(currentWinX, backdropY, wallZ - 0.72);
   roomGroup.add(windowDayMesh);
