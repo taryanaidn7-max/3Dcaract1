@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ROOM_BOUNDS } from '../types/game';
-import { createLowPolyCanyonTexture } from './lowPolySceneryTexture';
+import coastalWindowDayUrl from '../assets/images/coastal_window_day_1798473445226.jpg';
+import coastalWindowNightUrl from '../assets/images/coastal_window_night_1798473445518.jpg';
 import {
   createRoomItemManager,
   DecorLibraryContext,
@@ -116,8 +117,14 @@ export function buildBedroomScene(
     return item;
   };
 
-  const dayTex = track(createLowPolyCanyonTexture('day', 'bedroom', maxAniso));
-  const nightTex = track(createLowPolyCanyonTexture('night', 'bedroom', maxAniso));
+  const texLoader = new THREE.TextureLoader();
+  const dayTex = track(texLoader.load(coastalWindowDayUrl));
+  dayTex.colorSpace = THREE.SRGBColorSpace;
+  dayTex.anisotropy = maxAniso;
+
+  const nightTex = track(texLoader.load(coastalWindowNightUrl));
+  nightTex.colorSpace = THREE.SRGBColorSpace;
+  nightTex.anisotropy = maxAniso;
 
   const floorTex = track(makeWoodTexture('#c79f77', '#8b623b', maxAniso, 10));
   floorTex.repeat.set(4, 2);
@@ -275,8 +282,8 @@ export function buildBedroomScene(
   }
   roomGroup.add(winGroup);
 
-  // 2D Low-Poly Scenery Backdrop Planes behind window (Day & Night cross-fade)
-  const backdropGeo = track(new THREE.PlaneGeometry(5.6, 3.15));
+  // Detailed Coastal Bay & Highway Backdrop Planes behind window (Day & Night cross-fade)
+  const backdropGeo = track(new THREE.PlaneGeometry(4.8, 2.7));
   const windowDayMat = track(
     new THREE.MeshBasicMaterial({ map: dayTex, transparent: true, opacity: 1, depthWrite: false }),
   );
@@ -287,16 +294,17 @@ export function buildBedroomScene(
     new THREE.MeshBasicMaterial({ color: '#ff9e5e', transparent: true, opacity: 0, depthWrite: false }),
   );
 
+  const backdropY = winBottomY + winH / 2 - 0.04;
   const windowDayMesh = new THREE.Mesh(backdropGeo, windowDayMat);
-  windowDayMesh.position.set(currentWinX, winBottomY + winH / 2 + 0.08, wallZ - 0.72);
+  windowDayMesh.position.set(currentWinX, backdropY, wallZ - 0.72);
   roomGroup.add(windowDayMesh);
 
   const windowNightMesh = new THREE.Mesh(backdropGeo, windowNightMat);
-  windowNightMesh.position.set(currentWinX, winBottomY + winH / 2 + 0.08, wallZ - 0.74);
+  windowNightMesh.position.set(currentWinX, backdropY, wallZ - 0.74);
   roomGroup.add(windowNightMesh);
 
   const windowTintMesh = new THREE.Mesh(backdropGeo, windowTintMat);
-  windowTintMesh.position.set(currentWinX, winBottomY + winH / 2 + 0.08, wallZ - 0.70);
+  windowTintMesh.position.set(currentWinX, backdropY, wallZ - 0.70);
   roomGroup.add(windowTintMesh);
 
   const shaftMat = track(
