@@ -41,11 +41,12 @@ import {
   WardrobePanel,
 } from './components/InspectorPanels';
 import { MeshEditorWorkspace } from './components/MeshEditorWorkspace';
+import { BedroomGameView } from './components/BedroomGameView';
 import { exportCharacterJSON, getDefaultGLBOffset, loadGLBFromFile } from './engine/exporters';
 import { createDefaultCustomGLBMaterial } from './engine/glbMaterials';
 import { useLanguage } from './i18n/LanguageContext';
 
-type StudioTabId = 'body_face' | 'hair' | 'wardrobe' | 'materials' | 'assets' | 'mesh_editor';
+type StudioTabId = 'game' | 'body_face' | 'hair' | 'wardrobe' | 'materials' | 'assets' | 'mesh_editor';
 
 const STORAGE_KEY = 'atelier_doll_3d_saved_characters_v1';
 const POSES_STORAGE_KEY = 'atelier_saved_poses_v1';
@@ -150,7 +151,7 @@ export default function App() {
       },
     };
   });
-  const [activeTab, setActiveTab] = useState<StudioTabId>('hair');
+  const [activeTab, setActiveTab] = useState<StudioTabId>('game');
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
 
   // Viewport & Animation state
@@ -620,12 +621,13 @@ export default function App() {
   };
 
   const navItems: Array<{ id: StudioTabId; label: string }> = [
+    { id: 'game', label: t('Bedroom Game', 'Game Kamar') },
     { id: 'body_face', label: t('Body & Face', 'Tubuh & Wajah') },
     { id: 'hair', label: t('Hair', 'Rambut') },
     { id: 'wardrobe', label: t('Wardrobe', 'Pakaian') },
     { id: 'materials', label: t('Materials', 'Material') },
-    { id: 'assets', label: t('Assets & Export', 'Aset & Ekspor') },
-    { id: 'mesh_editor', label: t('OBJ / GLB Editor', 'Editor OBJ / GLB') },
+    { id: 'assets', label: t('Assets', 'Aset') },
+    { id: 'mesh_editor', label: t('3D Editor', 'Editor 3D') },
   ];
 
   const cameraButtons: Array<{ id: CameraViewId; label: string }> = [
@@ -761,6 +763,19 @@ export default function App() {
         </div>
       )}
 
+      {/* Standalone Cozy 3D Bedroom Daily-Life Game */}
+      {activeTab === 'game' && (
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          <BedroomGameView
+            characterConfig={config}
+            onOpenStudio={() => {
+              setActiveTab('hair');
+              setInspectorOpen(true);
+            }}
+          />
+        </div>
+      )}
+
       {/* Standalone OBJ / GLB AI Mesh Editor Workspace */}
       {activeTab === 'mesh_editor' && (
         <MeshEditorWorkspace
@@ -772,7 +787,7 @@ export default function App() {
       {/* Main Split Workspace: Full 3D Viewport + Collapsible Right Inspector */}
       <div
         className={
-          activeTab === 'mesh_editor'
+          activeTab === 'mesh_editor' || activeTab === 'game'
             ? 'hidden'
             : 'flex-1 flex min-h-0 overflow-hidden'
         }
@@ -783,7 +798,7 @@ export default function App() {
             ref={viewportRef}
             config={config}
             animationId={animationId}
-            isPlaying={isPlaying && activeTab !== 'mesh_editor'}
+            isPlaying={isPlaying && activeTab !== 'mesh_editor' && activeTab !== 'game'}
             animSpeed={animSpeed}
             projection={projection}
             showSkeleton={showSkeleton}
