@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   Armchair,
+  ArrowDownToLine,
   ArrowLeftRight,
   BedDouble,
   ChevronDown,
@@ -19,45 +20,55 @@ import {
   Keyboard,
   LampDesk,
   Laptop,
+  Library,
   Lightbulb,
+  LocateFixed,
+  Maximize2,
+  Minimize2,
   Moon,
   Move,
   Music,
+  PackageOpen,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   RotateCw,
+  Sparkles,
   Sun,
   Sunrise,
   Sunset,
+  Trash2,
+  UserRound,
   Utensils,
   Volume2,
   VolumeX,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { CharacterConfig } from '../types/character';
 import {
-  AnyFurnitureId,
   BedroomInteractionMode,
   CharacterActivity,
-  createDefaultKitchenPlacements,
-  createDefaultPlacements,
-  FURNITURE_CATALOG,
-  FURNITURE_ORDER,
-  FurnitureId,
-  FurniturePlacement,
-  KITCHEN_FURNITURE_CATALOG,
-  KITCHEN_FURNITURE_ORDER,
-  KITCHEN_TABLETOP_IDS,
-  KitchenFurnitureId,
-  KitchenFurniturePlacement,
+  createDefaultBedroomItems,
+  createDefaultGameSettings,
+  createDefaultKitchenItems,
+  DECOR_LIBRARY,
+  DECOR_ORDER,
+  DecorCategory,
+  DecorItemId,
+  GameSettings,
   KitchenLayoutOrder,
   PaintingArtId,
+  PICKABLE_DECOR_IDS,
+  PlacedDecorItem,
   PlateContentId,
   ROOM_BOUNDS,
   ROOM_LIST,
   RoomId,
-  SavedBedroomState,
+  SavedGameState,
+  SURFACE_SUPPORT_HEIGHTS,
   TimePresetId,
 } from '../types/game';
 import { createCharacterMaterials } from '../engine/materials';
@@ -83,29 +94,115 @@ import {
   updateWindSkirts,
 } from '../engine/clothingBuilder';
 import { updateRigAnimation } from '../engine/animator';
+import { createDecorLibraryContext } from '../engine/decorLibrary';
 import { buildBedroomScene, BedroomSceneAssets } from '../engine/bedroomBuilder';
 import { buildKitchenScene, KitchenSceneAssets } from '../engine/kitchenBuilder';
 import { disposeGroupGeometries } from '../engine/geometryUtils';
-import { playCozyChime, playLampSwitch, playSoftClick } from '../engine/gameAudio';
+import { playCozyChime, playLampSwitch, playSoftClick, setMasterAudioVolume } from '../engine/gameAudio';
 import { useLanguage } from '../i18n/LanguageContext';
+import { GamePauseMenu } from './GamePauseMenu';
+import { JoystickVector, VirtualJoystick } from './VirtualJoystick';
 
+const GAME_STORAGE_KEY_V3 = 'atelier_life_game_v3';
 const GAME_STORAGE_KEY_V2 = 'atelier_life_game_v2';
 const LEGACY_STORAGE_KEY_V1 = 'atelier_bedroom_game_v1';
+const GAME_SETTINGS_KEY_V1 = 'atelier_game_settings_v1';
 
 interface BedroomGameViewProps {
   characterConfig: CharacterConfig;
   activeRoom: RoomId;
   onChangeRoom: (room: RoomId) => void;
+  menuOpen: boolean;
+  onSetMenuOpen: (open: boolean) => void;
+  onOpenStudio: () => void;
 }
 
-function loadSavedGameState(): SavedBedroomState {
-  const defaults = createDefaultPlacements();
-  const kitchenDefaults = createDefaultKitchenPlacements();
-  const fallback: SavedBedroomState = {
+function loadSavedSettings(): GameSettings {
+  const def = createDefaultGameSettings();
+  try {
+    const raw = localStorage.getItem(GAME_SETTINGS_KEY_V1);
+    if (!raw) return def;
+    const p = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      graphicsQuality: p.graphicsQuality === 'low' || p.graphicsQuality === 'medium' ? p.graphicsQuality : 'high',
+      shadowsEnabled: typeof p.shadowsEnabled === 'boolean' ? p.shadowsEnabled : def.shadowsEnabled,
+      brightness: typeof p.brightness === 'number' ? THREE.MathUtils.clamp(p.brightness, 0.75, 1.3) : def.brightness,
+      cameraFov: typeof p.cameraFov === 'number' ? THREE.MathUtils.clamp(p.cameraFov, 28, 48) : def.cameraFov,
+      soundVolume: typeof p.soundVolume === 'number' ? THREE.MathUtils.clamp(p.soundVolume, 0, 1) : def.soundVolume,
+      walkSpeedMult:
+        typeof p.walkSpeedMult === 'number' ? THREE.MathUtils.clamp(p.walkSpeedMult, 0.75, 1.45) : def.walkSpeedMult,
+      showStatusHud: typeof p.showStatusHud === 'boolean' ? p.showStatusHud : def.showStatusHud,
+      edgePortalEnabled: typeof p.edgePortalEnabled === 'boolean' ? p.edgePortalEnabled : def.edgePortalEnabled,
+    };
+  } catch {
+    return def;
+  }
+}
+
+function sanitizePlacedItems(rawList: unknown, fallback: PlacedDecorItem[]): PlacedDecorItem[] {
+  if (!Array.isArray(rawList) || rawList.length === 0) return fallback;
+  const out: PlacedDecorItem[] = [];
+  const seenUid = new Set<string>();
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<PlacedDecorItem>;
+    if (
+      typeof rec.id !== 'string' ||
+      !(rec.id in DECOR_LIBRARY) ||
+      typeof rec.x !== 'number' ||
+      typeof rec.y !== 'number' ||
+      typeof rec.z !== 'number'
+    ) {
+      continue;
+    }
+    let uid = typeof rec.uid === 'string' && rec.uid.trim() ? rec.uid.trim() : `item_${rec.id}_${out.length}`;
+    while (seenUid.has(uid)) uid = `${uid}_x`;
+    seenUid.add(uid);
+    out.push({
+      uid,
+      id: rec.id as DecorItemId,
+      x: rec.x,
+      y: rec.y,
+      z: rec.z,
+      rotY: typeof rec.rotY === 'number' ? rec.rotY : 0,
+    });
+  }
+  return out.length > 0 ? out : fallback;
+}
+
+function migrateLegacyRecordToItems(
+  record: unknown,
+  prefix: 'br' | 'kt',
+  defaults: PlacedDecorItem[],
+): PlacedDecorItem[] {
+  if (!record || typeof record !== 'object') return defaults;
+  const recMap = record as Record<string, { id?: string; x?: number; y?: number; z?: number; rotY?: number }>;
+  const out: PlacedDecorItem[] = [];
+  for (const [key, val] of Object.entries(recMap)) {
+    if (!val || typeof val.x !== 'number' || typeof val.y !== 'number' || typeof val.z !== 'number') continue;
+    const normalizedId =
+      key === 'dining_chair_l' || key === 'dining_chair_r' ? 'dining_chair' : (val.id ?? key);
+    if (!(normalizedId in DECOR_LIBRARY)) continue;
+    out.push({
+      uid: `${prefix}_${key}`,
+      id: normalizedId as DecorItemId,
+      x: val.x,
+      y: val.y,
+      z: val.z,
+      rotY: typeof val.rotY === 'number' ? val.rotY : 0,
+    });
+  }
+  return out.length > 0 ? out : defaults;
+}
+
+function loadSavedGameState(): SavedGameState {
+  const defaultBedroom = createDefaultBedroomItems();
+  const defaultKitchen = createDefaultKitchenItems();
+  const fallback: SavedGameState = {
     activeRoom: 'bedroom',
-    placements: defaults,
+    bedroomItems: defaultBedroom,
+    kitchenItems: defaultKitchen,
     bedroomWindowX: -0.05,
-    kitchenPlacements: kitchenDefaults,
     kitchenWindowX: -1.55,
     kitchenLayout: 'stove_left',
     plateContent: 'food',
@@ -118,66 +215,63 @@ function loadSavedGameState(): SavedBedroomState {
     mood: 82,
     soundEnabled: true,
   };
+
   try {
-    const raw = localStorage.getItem(GAME_STORAGE_KEY_V2) ?? localStorage.getItem(LEGACY_STORAGE_KEY_V1);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<SavedBedroomState>;
-
-    const mergedPlacements = { ...defaults };
-    if (parsed.placements && typeof parsed.placements === 'object') {
-      for (const id of FURNITURE_ORDER) {
-        const p = parsed.placements[id];
-        if (p && typeof p.x === 'number' && typeof p.y === 'number' && typeof p.z === 'number') {
-          mergedPlacements[id] = {
-            id,
-            x: p.x,
-            y: p.y,
-            z: p.z,
-            rotY: typeof p.rotY === 'number' ? p.rotY : 0,
-          };
-        }
-      }
+    const rawV3 = localStorage.getItem(GAME_STORAGE_KEY_V3);
+    if (rawV3) {
+      const parsed = JSON.parse(rawV3) as Partial<SavedGameState>;
+      return {
+        activeRoom: parsed.activeRoom === 'kitchen' ? 'kitchen' : 'bedroom',
+        bedroomItems: sanitizePlacedItems(parsed.bedroomItems, defaultBedroom),
+        kitchenItems: sanitizePlacedItems(parsed.kitchenItems, defaultKitchen),
+        bedroomWindowX:
+          typeof parsed.bedroomWindowX === 'number'
+            ? THREE.MathUtils.clamp(parsed.bedroomWindowX, ROOM_BOUNDS.bedroomWindowMinX, ROOM_BOUNDS.bedroomWindowMaxX)
+            : fallback.bedroomWindowX,
+        kitchenWindowX:
+          typeof parsed.kitchenWindowX === 'number'
+            ? THREE.MathUtils.clamp(parsed.kitchenWindowX, ROOM_BOUNDS.kitchenWindowMinX, ROOM_BOUNDS.kitchenWindowMaxX)
+            : fallback.kitchenWindowX,
+        kitchenLayout: parsed.kitchenLayout === 'sink_left' ? 'sink_left' : 'stove_left',
+        plateContent:
+          parsed.plateContent === 'empty' || parsed.plateContent === 'fruit' ? parsed.plateContent : 'food',
+        kitchenLightOn: typeof parsed.kitchenLightOn === 'boolean' ? parsed.kitchenLightOn : false,
+        timeHours: typeof parsed.timeHours === 'number' ? parsed.timeHours : fallback.timeHours,
+        autoCycleTime: typeof parsed.autoCycleTime === 'boolean' ? parsed.autoCycleTime : true,
+        lampOn: typeof parsed.lampOn === 'boolean' ? parsed.lampOn : false,
+        paintingArt: parsed.paintingArt === 'cat' ? 'cat' : 'nature',
+        energy: typeof parsed.energy === 'number' ? THREE.MathUtils.clamp(parsed.energy, 10, 100) : 86,
+        mood: typeof parsed.mood === 'number' ? THREE.MathUtils.clamp(parsed.mood, 10, 100) : 82,
+        soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+      };
     }
 
-    const mergedKitchenPlacements = { ...kitchenDefaults };
-    if (parsed.kitchenPlacements && typeof parsed.kitchenPlacements === 'object') {
-      for (const id of KITCHEN_FURNITURE_ORDER) {
-        const p = parsed.kitchenPlacements[id];
-        if (p && typeof p.x === 'number' && typeof p.y === 'number' && typeof p.z === 'number') {
-          mergedKitchenPlacements[id] = {
-            id,
-            x: p.x,
-            y: p.y,
-            z: p.z,
-            rotY: typeof p.rotY === 'number' ? p.rotY : 0,
-          };
-        }
-      }
-    }
-
+    const rawLegacy = localStorage.getItem(GAME_STORAGE_KEY_V2) ?? localStorage.getItem(LEGACY_STORAGE_KEY_V1);
+    if (!rawLegacy) return fallback;
+    const legacy = JSON.parse(rawLegacy) as Record<string, unknown>;
     return {
-      activeRoom: parsed.activeRoom === 'kitchen' ? 'kitchen' : 'bedroom',
-      placements: mergedPlacements,
+      activeRoom: legacy.activeRoom === 'kitchen' ? 'kitchen' : 'bedroom',
+      bedroomItems: migrateLegacyRecordToItems(legacy.placements, 'br', defaultBedroom),
+      kitchenItems: migrateLegacyRecordToItems(legacy.kitchenPlacements, 'kt', defaultKitchen),
       bedroomWindowX:
-        typeof parsed.bedroomWindowX === 'number'
-          ? THREE.MathUtils.clamp(parsed.bedroomWindowX, ROOM_BOUNDS.bedroomWindowMinX, ROOM_BOUNDS.bedroomWindowMaxX)
+        typeof legacy.bedroomWindowX === 'number'
+          ? THREE.MathUtils.clamp(legacy.bedroomWindowX, ROOM_BOUNDS.bedroomWindowMinX, ROOM_BOUNDS.bedroomWindowMaxX)
           : fallback.bedroomWindowX,
-      kitchenPlacements: mergedKitchenPlacements,
       kitchenWindowX:
-        typeof parsed.kitchenWindowX === 'number'
-          ? THREE.MathUtils.clamp(parsed.kitchenWindowX, ROOM_BOUNDS.kitchenWindowMinX, ROOM_BOUNDS.kitchenWindowMaxX)
+        typeof legacy.kitchenWindowX === 'number'
+          ? THREE.MathUtils.clamp(legacy.kitchenWindowX, ROOM_BOUNDS.kitchenWindowMinX, ROOM_BOUNDS.kitchenWindowMaxX)
           : fallback.kitchenWindowX,
-      kitchenLayout: parsed.kitchenLayout === 'sink_left' ? 'sink_left' : 'stove_left',
+      kitchenLayout: legacy.kitchenLayout === 'sink_left' ? 'sink_left' : 'stove_left',
       plateContent:
-        parsed.plateContent === 'empty' || parsed.plateContent === 'fruit' ? parsed.plateContent : 'food',
-      kitchenLightOn: typeof parsed.kitchenLightOn === 'boolean' ? parsed.kitchenLightOn : false,
-      timeHours: typeof parsed.timeHours === 'number' ? parsed.timeHours : fallback.timeHours,
-      autoCycleTime: typeof parsed.autoCycleTime === 'boolean' ? parsed.autoCycleTime : true,
-      lampOn: typeof parsed.lampOn === 'boolean' ? parsed.lampOn : false,
-      paintingArt: parsed.paintingArt === 'cat' ? 'cat' : 'nature',
-      energy: typeof parsed.energy === 'number' ? THREE.MathUtils.clamp(parsed.energy, 10, 100) : 86,
-      mood: typeof parsed.mood === 'number' ? THREE.MathUtils.clamp(parsed.mood, 10, 100) : 82,
-      soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+        legacy.plateContent === 'empty' || legacy.plateContent === 'fruit' ? legacy.plateContent : 'food',
+      kitchenLightOn: typeof legacy.kitchenLightOn === 'boolean' ? legacy.kitchenLightOn : false,
+      timeHours: typeof legacy.timeHours === 'number' ? legacy.timeHours : fallback.timeHours,
+      autoCycleTime: typeof legacy.autoCycleTime === 'boolean' ? legacy.autoCycleTime : true,
+      lampOn: typeof legacy.lampOn === 'boolean' ? legacy.lampOn : false,
+      paintingArt: legacy.paintingArt === 'cat' ? 'cat' : 'nature',
+      energy: typeof legacy.energy === 'number' ? THREE.MathUtils.clamp(legacy.energy, 10, 100) : 86,
+      mood: typeof legacy.mood === 'number' ? THREE.MathUtils.clamp(legacy.mood, 10, 100) : 82,
+      soundEnabled: typeof legacy.soundEnabled === 'boolean' ? legacy.soundEnabled : true,
     };
   } catch {
     return fallback;
@@ -215,38 +309,46 @@ function isPointOverBox(
   return Math.abs(lx) <= halfW - 0.04 && Math.abs(lz) <= halfD - 0.02;
 }
 
-function isPointOverDesk(x: number, z: number, desk: FurniturePlacement): boolean {
-  return isPointOverBox(x, z, desk, FURNITURE_CATALOG.desk.halfW, FURNITURE_CATALOG.desk.halfD);
-}
-
-function getKitchenTabletopY(
+function getSupportingSurfaceY(
   x: number,
   z: number,
-  kp: Record<KitchenFurnitureId, KitchenFurniturePlacement>,
+  items: PlacedDecorItem[],
+  excludeUid?: string,
 ): number {
-  if (
-    isPointOverBox(
-      x,
-      z,
-      kp.dining_table,
-      KITCHEN_FURNITURE_CATALOG.dining_table.halfW,
-      KITCHEN_FURNITURE_CATALOG.dining_table.halfD,
-    )
-  ) {
-    return ROOM_BOUNDS.diningTableTopY;
+  let bestY = 0;
+  for (const item of items) {
+    if (item.uid === excludeUid) continue;
+    const supportH = SURFACE_SUPPORT_HEIGHTS[item.id];
+    if (!supportH) continue;
+    const meta = DECOR_LIBRARY[item.id];
+    if (isPointOverBox(x, z, item, meta.halfW, meta.halfD) && supportH > bestY) {
+      bestY = supportH;
+    }
   }
-  if (
-    isPointOverBox(
-      x,
-      z,
-      kp.kitchen_set,
-      KITCHEN_FURNITURE_CATALOG.kitchen_set.halfW,
-      KITCHEN_FURNITURE_CATALOG.kitchen_set.halfD,
-    )
-  ) {
-    return ROOM_BOUNDS.kitchenCounterTopY;
+  return bestY;
+}
+
+function findClosestItem(
+  items: PlacedDecorItem[],
+  idOrIds: DecorItemId | DecorItemId[],
+  x: number,
+  z: number,
+  maxDist = Infinity,
+  excludeUid?: string | null,
+): { item: PlacedDecorItem; dist: number } | null {
+  const allowed = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+  let best: PlacedDecorItem | null = null;
+  let bestDist = maxDist;
+  for (const item of items) {
+    if (excludeUid && item.uid === excludeUid) continue;
+    if (!allowed.includes(item.id)) continue;
+    const d = Math.hypot(item.x - x, item.z - z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = item;
+    }
   }
-  return 0;
+  return best ? { item: best, dist: bestDist } : null;
 }
 
 function localToWorldXZ(
@@ -262,7 +364,7 @@ function localToWorldXZ(
   };
 }
 
-function getModuleWorldX(ks: KitchenFurniturePlacement, layout: KitchenLayoutOrder, module: 'stove' | 'sink'): number {
+function getModuleWorldX(ks: PlacedDecorItem, layout: KitchenLayoutOrder, module: 'stove' | 'sink'): number {
   const isLeft = (module === 'stove' && layout === 'stove_left') || (module === 'sink' && layout === 'sink_left');
   return ks.x + (isLeft ? -ROOM_BOUNDS.kitchenModuleOffsetX : ROOM_BOUNDS.kitchenModuleOffsetX);
 }
@@ -283,38 +385,64 @@ function createSleepZSprite(): THREE.Sprite {
   return new THREE.Sprite(mat);
 }
 
-function isAnyKitchenFurnitureId(id: AnyFurnitureId): id is KitchenFurnitureId {
-  return (
-    id === 'kitchen_set' ||
-    id === 'fridge' ||
-    id === 'water_dispenser' ||
-    id === 'kitchen_plant' ||
-    id === 'dining_table' ||
-    id === 'dining_chair_l' ||
-    id === 'dining_chair_r' ||
-    id === 'plate' ||
-    id === 'glass' ||
-    id === 'pitcher'
-  );
+/**
+ * Resolves both KeyboardEvent.code AND KeyboardEvent.key so WASD, Arrow keys, Space,
+ * and action hotkeys work reliably on desktop, iframes, and Android/mobile keyboards
+ * where e.code may be empty or 'Unidentified'.
+ */
+function resolveKeyCode(e: KeyboardEvent): string {
+  if (e.code && e.code !== 'Unidentified' && e.code !== '') {
+    return e.code;
+  }
+  const k = e.key;
+  if (!k) return '';
+  if (k === ' ' || k === 'Spacebar') return 'Space';
+  if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight') return k;
+  if (k === 'Shift') return 'ShiftLeft';
+  if (k === 'Escape' || k === 'Esc') return 'Escape';
+  if (k === 'Tab') return 'Tab';
+  if (k === 'Delete' || k === 'Del') return 'Delete';
+  if (k === 'Backspace') return 'Backspace';
+  if (k === '[' || k === '{') return 'BracketLeft';
+  if (k === ']' || k === '}') return 'BracketRight';
+  if (k === '=' || k === '+') return 'Equal';
+  if (k === '-' || k === '_') return 'Minus';
+  const lower = k.toLowerCase();
+  if (lower.length === 1 && lower >= 'a' && lower <= 'z') {
+    return `Key${lower.toUpperCase()}`;
+  }
+  if (lower.length === 1 && lower >= '0' && lower <= '9') {
+    return `Digit${lower}`;
+  }
+  return k;
 }
 
-export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: BedroomGameViewProps) {
+export function BedroomGameView({
+  characterConfig,
+  activeRoom,
+  onChangeRoom,
+  menuOpen,
+  onSetMenuOpen,
+  onOpenStudio,
+}: BedroomGameViewProps) {
   const { lang, t } = useLanguage();
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
+  const gameRootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const initialStateRef = useRef<SavedBedroomState>(loadSavedGameState());
+  const initialStateRef = useRef<SavedGameState>(loadSavedGameState());
 
   const [mode, setMode] = useState<BedroomInteractionMode>('play');
-  const [selectedFurniture, setSelectedFurniture] = useState<AnyFurnitureId | null>(null);
+  const [selectedUid, setSelectedUid] = useState<string | 'window' | null>(null);
+  const [showLibraryPicker, setShowLibraryPicker] = useState<boolean>(false);
+  const [libraryFilter, setLibraryFilter] = useState<'all' | DecorCategory>('all');
 
-  const [placements, setPlacements] = useState<Record<FurnitureId, FurniturePlacement>>(
-    initialStateRef.current.placements,
-  );
+  const [bedroomItems, setBedroomItems] = useState<PlacedDecorItem[]>(initialStateRef.current.bedroomItems);
+  const [kitchenItems, setKitchenItems] = useState<PlacedDecorItem[]>(initialStateRef.current.kitchenItems);
   const [bedroomWindowX, setBedroomWindowX] = useState<number>(initialStateRef.current.bedroomWindowX);
-
-  const [kitchenPlacements, setKitchenPlacements] = useState<Record<KitchenFurnitureId, KitchenFurniturePlacement>>(
-    initialStateRef.current.kitchenPlacements,
-  );
   const [kitchenWindowX, setKitchenWindowX] = useState<number>(initialStateRef.current.kitchenWindowX);
+
   const [kitchenLayout, setKitchenLayout] = useState<KitchenLayoutOrder>(initialStateRef.current.kitchenLayout);
   const [plateContent, setPlateContent] = useState<PlateContentId>(initialStateRef.current.plateContent);
   const [kitchenLightOn, setKitchenLightOn] = useState<boolean>(initialStateRef.current.kitchenLightOn);
@@ -324,8 +452,14 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
   );
 
   const [activity, setActivity] = useState<CharacterActivity>('idle');
-  const [contextTarget, setContextTarget] = useState<AnyFurnitureId | null>(null);
-  const [nearbyItem, setNearbyItem] = useState<string | null>(null);
+  const [contextTargetId, setContextTargetId] = useState<DecorItemId | null>(null);
+  const [nearbyItem, setNearbyItem] = useState<{
+    uid: string;
+    id: DecorItemId;
+    subZone?: 'stove' | 'sink';
+  } | null>(null);
+  const [nearbyPickable, setNearbyPickable] = useState<{ uid: string; id: DecorItemId } | null>(null);
+  const [carriedItem, setCarriedItem] = useState<{ room: RoomId; uid: string; id: DecorItemId } | null>(null);
   const [showKeyGuide, setShowKeyGuide] = useState<boolean>(false);
   const [timeHours, setTimeHours] = useState<number>(initialStateRef.current.timeHours);
   const [autoCycleTime, setAutoCycleTime] = useState<boolean>(initialStateRef.current.autoCycleTime);
@@ -336,19 +470,46 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initialStateRef.current.soundEnabled);
   const [dockOpen, setDockOpen] = useState<boolean>(true);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [panMode, setPanMode] = useState<boolean>(false);
+  const [zoomPct, setZoomPct] = useState<number>(100);
+  const [isCamAdjusted, setIsCamAdjusted] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [pseudoFullscreen, setPseudoFullscreen] = useState<boolean>(false);
+  const [settings, setSettings] = useState<GameSettings>(() => loadSavedSettings());
+
+  useEffect(() => {
+    setMasterAudioVolume(settings.soundVolume);
+    try {
+      localStorage.setItem(GAME_SETTINGS_KEY_V1, JSON.stringify(settings));
+    } catch {
+      // ignore storage errors
+    }
+  }, [settings]);
+
+  const camViewRef = useRef({ zoom: 1.0, panX: 0, panY: 0 });
+  const pseudoFullscreenRef = useRef(pseudoFullscreen);
+  pseudoFullscreenRef.current = pseudoFullscreen;
+  const onSetMenuOpenRef = useRef(onSetMenuOpen);
+  onSetMenuOpenRef.current = onSetMenuOpen;
+  const joystickRef = useRef<JoystickVector>({ x: 0, y: 0, magnitude: 0, active: false });
 
   // Refs synced cleanly for zero-restart 3D loop
   const stateRef = useRef({
     activeRoom,
     mode,
-    selectedFurniture,
-    placements,
+    panMode,
+    menuOpen,
+    settings,
+    selectedUid,
+    bedroomItems,
+    kitchenItems,
     bedroomWindowX,
-    kitchenPlacements,
     kitchenWindowX,
     kitchenLayout,
+    plateContent,
     kitchenLightOn,
     activity,
+    carriedItem,
     autoCycleTime,
     lampOn,
     paintingArt,
@@ -356,18 +517,34 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
   });
   stateRef.current.activeRoom = activeRoom;
   stateRef.current.mode = mode;
-  stateRef.current.selectedFurniture = selectedFurniture;
-  stateRef.current.placements = placements;
+  stateRef.current.panMode = panMode;
+  stateRef.current.menuOpen = menuOpen;
+  stateRef.current.settings = settings;
+  stateRef.current.selectedUid = selectedUid;
+  stateRef.current.bedroomItems = bedroomItems;
+  stateRef.current.kitchenItems = kitchenItems;
   stateRef.current.bedroomWindowX = bedroomWindowX;
-  stateRef.current.kitchenPlacements = kitchenPlacements;
   stateRef.current.kitchenWindowX = kitchenWindowX;
   stateRef.current.kitchenLayout = kitchenLayout;
+  stateRef.current.plateContent = plateContent;
   stateRef.current.kitchenLightOn = kitchenLightOn;
   stateRef.current.activity = activity;
+  stateRef.current.carriedItem = carriedItem;
   stateRef.current.lampOn = lampOn;
   stateRef.current.paintingArt = paintingArt;
   stateRef.current.autoCycleTime = autoCycleTime;
   stateRef.current.soundEnabled = soundEnabled;
+
+  const getActiveItems = (room: RoomId = stateRef.current.activeRoom): PlacedDecorItem[] =>
+    room === 'kitchen' ? stateRef.current.kitchenItems : stateRef.current.bedroomItems;
+
+  const setActiveRoomItems = (
+    room: RoomId,
+    updater: (prev: PlacedDecorItem[]) => PlacedDecorItem[],
+  ) => {
+    if (room === 'kitchen') setKitchenItems(updater);
+    else setBedroomItems(updater);
+  };
 
   const simRef = useRef({
     timeHours: initialStateRef.current.timeHours,
@@ -378,11 +555,17 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     charY: 0,
     jumpVelY: 0,
     charYaw: 0,
-    walkTarget: null as { x: number; z: number; then?: { act: CharacterActivity; item?: string } } | null,
+    walkTarget: null as {
+      x: number;
+      z: number;
+      then?: { act: CharacterActivity; targetUid?: string };
+    } | null,
     activeAction: 'idle' as CharacterActivity,
-    nearbyItem: null as string | null,
+    activeSitUid: null as string | null,
+    nearbyItem: null as { uid: string; id: DecorItemId; subZone?: 'stove' | 'sink' } | null,
+    nearbyPickable: null as { uid: string; id: DecorItemId } | null,
+    carriedItem: null as { room: RoomId; uid: string; id: DecorItemId } | null,
     edgePortalSide: null as 'left' | 'right' | null,
-    diningChairUsed: 'dining_chair_l' as 'dining_chair_l' | 'dining_chair_r',
     elapsed: 0,
     lastUiSync: 0,
   });
@@ -391,14 +574,83 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
   const bedroomRef = useRef<BedroomSceneAssets | null>(null);
   const kitchenRef = useRef<KitchenSceneAssets | null>(null);
   const dragRef = useRef<{
-    id: AnyFurnitureId;
+    targetUid: string | 'window';
     plane: THREE.Plane;
     offset: THREE.Vector3;
-    deskChildren: Array<{ id: FurnitureId; dx: number; dz: number }>;
-    tableChildren: Array<{ id: KitchenFurnitureId; dx: number; dz: number; baseY: number }>;
+    children: Array<{ uid: string; dx: number; dz: number; baseY: number }>;
   } | null>(null);
 
   const showToast = (msg: string) => setStatusNote(msg);
+
+  const focusGameViewport = () => {
+    if (document.activeElement instanceof HTMLButtonElement) {
+      document.activeElement.blur();
+    }
+    gameRootRef.current?.focus({ preventScroll: true });
+  };
+
+  const syncCamUi = () => {
+    const cv = camViewRef.current;
+    setZoomPct(Math.round(cv.zoom * 100));
+    setIsCamAdjusted(
+      Math.abs(cv.zoom - 1.0) > 0.02 || Math.abs(cv.panX) > 0.03 || Math.abs(cv.panY) > 0.03,
+    );
+  };
+
+  const zoomCameraBy = (factor: number) => {
+    const cv = camViewRef.current;
+    cv.zoom = THREE.MathUtils.clamp(cv.zoom * factor, 0.55, 2.6);
+    syncCamUi();
+  };
+
+  const resetCameraView = () => {
+    camViewRef.current.zoom = 1.0;
+    camViewRef.current.panX = 0;
+    camViewRef.current.panY = 0;
+    syncCamUi();
+    playSoftClick(stateRef.current.soundEnabled);
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (active) setPseudoFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    playSoftClick(stateRef.current.soundEnabled);
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // ignore
+      }
+      setIsFullscreen(false);
+      setPseudoFullscreen(false);
+      return;
+    }
+    if (pseudoFullscreen) {
+      setPseudoFullscreen(false);
+      setIsFullscreen(false);
+      return;
+    }
+    const target = gameRootRef.current ?? document.documentElement;
+    if (target.requestFullscreen) {
+      try {
+        await target.requestFullscreen();
+        setIsFullscreen(true);
+        return;
+      } catch {
+        // Fall back to full-window inset mode cleanly
+      }
+    }
+    setPseudoFullscreen(true);
+    setIsFullscreen(true);
+  };
 
   useEffect(() => {
     if (!statusNote) return;
@@ -406,35 +658,39 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     return () => window.clearTimeout(id);
   }, [statusNote]);
 
-  // Keep edge portal default selection pointing at the other room
+  // Focus game viewport on mount & room switches so keyboard works right away
   useEffect(() => {
     setEdgeTargetRoom(activeRoom === 'bedroom' ? 'kitchen' : 'bedroom');
-    setSelectedFurniture(null);
-    setContextTarget(null);
+    setSelectedUid(null);
+    setContextTargetId(null);
     setEdgePortalSide(null);
     simRef.current.edgePortalSide = null;
     simRef.current.walkTarget = null;
     simRef.current.activeAction = 'idle';
+    simRef.current.activeSitUid = null;
     simRef.current.charY = 0;
     simRef.current.jumpVelY = 0;
     simRef.current.nearbyItem = null;
+    simRef.current.nearbyPickable = null;
     setNearbyItem(null);
+    setNearbyPickable(null);
     setActivity('idle');
-    // Only reset to center if character wasn't placed entering from opposite edge
     if (Math.abs(simRef.current.charX) < 2.6) {
       simRef.current.charX = activeRoom === 'kitchen' ? 0.25 : -0.2;
       simRef.current.charZ = 0.45;
       simRef.current.charYaw = 0;
     }
+    const tid = window.setTimeout(focusGameViewport, 40);
+    return () => window.clearTimeout(tid);
   }, [activeRoom]);
 
-  // Persist game state gently whenever layouts/settings change
+  // Persist game state whenever unified room item arrays / settings change
   useEffect(() => {
-    const saveObj: SavedBedroomState = {
+    const saveObj: SavedGameState = {
       activeRoom,
-      placements,
+      bedroomItems,
+      kitchenItems,
       bedroomWindowX,
-      kitchenPlacements,
       kitchenWindowX,
       kitchenLayout,
       plateContent,
@@ -448,15 +704,15 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       soundEnabled,
     };
     try {
-      localStorage.setItem(GAME_STORAGE_KEY_V2, JSON.stringify(saveObj));
+      localStorage.setItem(GAME_STORAGE_KEY_V3, JSON.stringify(saveObj));
     } catch {
       // Ignore quota issues silently
     }
   }, [
     activeRoom,
-    placements,
+    bedroomItems,
+    kitchenItems,
     bedroomWindowX,
-    kitchenPlacements,
     kitchenWindowX,
     kitchenLayout,
     plateContent,
@@ -467,8 +723,127 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     soundEnabled,
   ]);
 
+  const getDecorLabel = (id: DecorItemId): string => {
+    const m = DECOR_LIBRARY[id];
+    return langRef.current === 'id' ? m.labelId : m.labelEn;
+  };
+
+  const putDownCarriedItem = (silent = false): boolean => {
+    const sim = simRef.current;
+    const ci = sim.carriedItem;
+    if (!ci) return false;
+
+    const dropX = THREE.MathUtils.clamp(
+      sim.charX + Math.sin(sim.charYaw) * 0.50,
+      ROOM_BOUNDS.minX + 0.18,
+      ROOM_BOUNDS.maxX - 0.18,
+    );
+    const dropZ = THREE.MathUtils.clamp(
+      sim.charZ + Math.cos(sim.charYaw) * 0.50,
+      ROOM_BOUNDS.minZ + 0.18,
+      ROOM_BOUNDS.maxZ - 0.12,
+    );
+    const meta = DECOR_LIBRARY[ci.id];
+
+    setActiveRoomItems(ci.room, (prev) => {
+      let nextX = dropX;
+      let nextZ = dropZ;
+      let nextY = 0;
+
+      if (meta.surface === 'tabletop') {
+        nextY = getSupportingSurfaceY(nextX, nextZ, prev, ci.uid);
+        if (nextY === 0) {
+          // Snap gently to the nearest supporting table/desk/counter if character is standing beside one
+          const nearSurf = findClosestItem(prev, ['desk', 'dining_table', 'kitchen_set'], sim.charX, sim.charZ, 1.45);
+          if (nearSurf) {
+            const sm = DECOR_LIBRARY[nearSurf.item.id];
+            nextX = THREE.MathUtils.clamp(nextX, nearSurf.item.x - sm.halfW + 0.16, nearSurf.item.x + sm.halfW - 0.16);
+            nextZ = THREE.MathUtils.clamp(nextZ, nearSurf.item.z - sm.halfD + 0.12, nearSurf.item.z + sm.halfD - 0.12);
+            nextY = SURFACE_SUPPORT_HEIGHTS[nearSurf.item.id] ?? 0;
+          }
+        }
+      }
+
+      return prev.map((it) =>
+        it.uid === ci.uid
+          ? {
+              ...it,
+              x: Number(nextX.toFixed(3)),
+              y: nextY,
+              z: Number(nextZ.toFixed(3)),
+              rotY: Number(sim.charYaw.toFixed(3)),
+            }
+          : it,
+      );
+    });
+
+    sim.carriedItem = null;
+    setCarriedItem(null);
+    if (!silent) {
+      playSoftClick(stateRef.current.soundEnabled);
+      showToast(t(`Put down ${getDecorLabel(ci.id)}`, `Meletakkan ${getDecorLabel(ci.id)}`));
+    }
+    return true;
+  };
+
+  const handlePickUp = () => {
+    const sim = simRef.current;
+    if (sim.carriedItem) {
+      showToast(t('Already holding an item — press Put first', 'Sedang membawa barang — tekan Taruh dulu'));
+      return;
+    }
+
+    const room = stateRef.current.activeRoom;
+    const items = getActiveItems(room);
+    const closest = findClosestItem(items, PICKABLE_DECOR_IDS, sim.charX, sim.charZ, 1.52);
+
+    if (!closest) {
+      showToast(
+        t(
+          'Move near a small item (plate, glass, pitcher, lamp, laptop, clock, or plant) to pick up',
+          'Dekati barang kecil (piring, gelas, teko, lampu, laptop, jam, atau pot bunga) untuk mengambil',
+        ),
+      );
+      return;
+    }
+
+    if (
+      sim.activeAction === 'sitting_chair' ||
+      sim.activeAction === 'sitting_bed' ||
+      sim.activeAction === 'sleeping_bed' ||
+      sim.activeAction === 'using_pc' ||
+      sim.activeAction === 'eating_table' ||
+      sim.activeAction === 'cooking' ||
+      sim.activeAction === 'washing_dishes'
+    ) {
+      stepOutOfSeatedState();
+      sim.activeAction = 'idle';
+      sim.activeSitUid = null;
+      setActivity('idle');
+    }
+    sim.walkTarget = null;
+    if (Math.hypot(closest.item.x - sim.charX, closest.item.z - sim.charZ) > 0.04) {
+      sim.charYaw = Math.atan2(closest.item.x - sim.charX, closest.item.z - sim.charZ);
+    }
+
+    const picked = { room, uid: closest.item.uid, id: closest.item.id };
+    sim.carriedItem = picked;
+    sim.nearbyPickable = null;
+    setCarriedItem(picked);
+    setNearbyPickable(null);
+    playSoftClick(stateRef.current.soundEnabled);
+    showToast(t(`Picked up ${getDecorLabel(closest.item.id)}`, `Mengambil ${getDecorLabel(closest.item.id)}`));
+  };
+
+  const handlePutDown = () => {
+    if (!putDownCarriedItem(false)) {
+      showToast(t('Nothing in hands to put down', 'Tidak ada barang yang sedang dipegang'));
+    }
+  };
+
   const switchRoom = (next: RoomId, enterFrom?: 'left' | 'right') => {
     if (next === stateRef.current.activeRoom) return;
+    putDownCarriedItem(true);
     if (enterFrom === 'left') {
       simRef.current.charX = -2.95;
       simRef.current.charZ = 0.35;
@@ -509,24 +884,33 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
   const stepOutOfSeatedState = () => {
     const sim = simRef.current;
     const act = sim.activeAction;
-    if (stateRef.current.activeRoom === 'bedroom') {
-      const p = stateRef.current.placements;
-      if (act === 'sleeping_bed' || act === 'sitting_bed') {
-        const spot = localToWorldXZ(p.bed, 0.08, 0.92);
+    const items = getActiveItems();
+    const sitItem = sim.activeSitUid ? items.find((i) => i.uid === sim.activeSitUid) : undefined;
+
+    if (act === 'sleeping_bed' || act === 'sitting_bed') {
+      const bed = sitItem ?? items.find((i) => i.id === 'bed');
+      if (bed) {
+        const spot = localToWorldXZ(bed, 0.08, 0.92);
         sim.charX = THREE.MathUtils.clamp(spot.x, -3.2, 3.2);
         sim.charZ = THREE.MathUtils.clamp(spot.z, -0.8, 0.95);
-        sim.charYaw = p.bed.rotY;
-      } else if (act === 'sitting_chair' || act === 'using_pc') {
-        const spot = localToWorldXZ(p.chair, 0.56, 0.1);
+        sim.charYaw = bed.rotY;
+      }
+    } else if (act === 'sitting_chair' || act === 'using_pc') {
+      const ch = sitItem ?? items.find((i) => i.id === 'chair');
+      if (ch) {
+        const spot = localToWorldXZ(ch, 0.56, 0.1);
         sim.charX = THREE.MathUtils.clamp(spot.x, -3.2, 3.2);
         sim.charZ = THREE.MathUtils.clamp(spot.z, -0.8, 0.95);
       }
     } else if (act === 'eating_table') {
-      const ch = stateRef.current.kitchenPlacements[sim.diningChairUsed];
-      const spot = localToWorldXZ(ch, 0, 0.56);
-      sim.charX = THREE.MathUtils.clamp(spot.x, -3.2, 3.2);
-      sim.charZ = THREE.MathUtils.clamp(spot.z, -0.8, 0.95);
+      const ch = sitItem ?? items.find((i) => i.id === 'dining_chair');
+      if (ch) {
+        const spot = localToWorldXZ(ch, 0, 0.56);
+        sim.charX = THREE.MathUtils.clamp(spot.x, -3.2, 3.2);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, -0.8, 0.95);
+      }
     }
+    sim.activeSitUid = null;
   };
 
   const triggerEmoteAction = (emote: CharacterActivity, labelMsg: string) => {
@@ -536,6 +920,166 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     setActivity(emote);
     playSoftClick(stateRef.current.soundEnabled);
     showToast(labelMsg);
+  };
+
+  const handleToggleCrouch = () => {
+    const sim = simRef.current;
+    if (sim.activeAction === 'crouching' || sim.activeAction === 'crouch_walking') {
+      sim.walkTarget = null;
+      sim.activeAction = 'idle';
+      setActivity('idle');
+      playSoftClick(stateRef.current.soundEnabled);
+      showToast(t('Standing', 'Berdiri'));
+      return;
+    }
+    stepOutOfSeatedState();
+    sim.walkTarget = null;
+    sim.activeAction = 'crouching';
+    setActivity('crouching');
+    playSoftClick(stateRef.current.soundEnabled);
+    showToast(t('Crouching', 'Jongkok'));
+  };
+
+  const startWalkToActivity = (targetAct: CharacterActivity, targetUid?: string) => {
+    const sim = simRef.current;
+    if (targetAct === 'idle') {
+      sim.walkTarget = null;
+      stepOutOfSeatedState();
+      sim.activeAction = 'idle';
+      setActivity('idle');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    const items = getActiveItems();
+    const resolveTarget = (allowedIds: DecorItemId[]) =>
+      (targetUid ? items.find((i) => i.uid === targetUid && allowedIds.includes(i.id)) : undefined) ??
+      findClosestItem(items, allowedIds, sim.charX, sim.charZ)?.item;
+
+    if (targetAct === 'cooking' || targetAct === 'washing_dishes') {
+      const ks = resolveTarget(['kitchen_set']);
+      if (!ks) {
+        showToast(t('Add a Kitchen Set first in Arrange', 'Tambahkan Kitchen Set dulu di Atur Ruang'));
+        return;
+      }
+      const modX = getModuleWorldX(
+        ks,
+        stateRef.current.kitchenLayout,
+        targetAct === 'cooking' ? 'stove' : 'sink',
+      );
+      sim.activeSitUid = ks.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(modX, -3.25, 3.25),
+        z: THREE.MathUtils.clamp(ks.z + 0.72, -0.55, 0.95),
+        then: { act: targetAct, targetUid: ks.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'eating_table') {
+      const ch = resolveTarget(['dining_chair']);
+      if (!ch) {
+        showToast(t('Add a Dining Chair first in Arrange', 'Tambahkan Kursi Makan dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(ch, 0, 0.45);
+      sim.activeSitUid = ch.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.25, 3.25),
+        z: THREE.MathUtils.clamp(approach.z, -0.95, 0.98),
+        then: { act: 'eating_table', targetUid: ch.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'sitting_chair' || targetAct === 'using_pc') {
+      const ch = resolveTarget(['chair']);
+      if (!ch) {
+        showToast(t('Add a Study Chair first in Arrange', 'Tambahkan Kursi Belajar dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(ch, 0, 0.48);
+      sim.activeSitUid = ch.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.25, 3.25),
+        z: THREE.MathUtils.clamp(approach.z, -0.95, 0.98),
+        then: { act: targetAct, targetUid: ch.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'sitting_bed' || targetAct === 'sleeping_bed') {
+      const bed = resolveTarget(['bed']);
+      if (!bed) {
+        showToast(t('Add a Bed first in Arrange', 'Tambahkan Tempat Tidur dulu di Atur Ruang'));
+        return;
+      }
+      const approach = localToWorldXZ(bed, 0.08, 0.86);
+      sim.activeSitUid = bed.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, -3.25, 3.25),
+        z: THREE.MathUtils.clamp(approach.z, -0.95, 0.98),
+        then: { act: targetAct, targetUid: bed.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      if (targetAct === 'sleeping_bed') playCozyChime(stateRef.current.soundEnabled, true);
+      else playSoftClick(stateRef.current.soundEnabled);
+    }
+  };
+
+  const handleSitOrStand = () => {
+    const sim = simRef.current;
+    const act = sim.activeAction;
+    const seatedOrLow =
+      act === 'sitting_chair' ||
+      act === 'sitting_bed' ||
+      act === 'sleeping_bed' ||
+      act === 'using_pc' ||
+      act === 'eating_table' ||
+      act === 'sitting_floor' ||
+      act === 'crouching' ||
+      act === 'crouch_walking' ||
+      act === 'cooking' ||
+      act === 'washing_dishes';
+
+    if (seatedOrLow) {
+      startWalkToActivity('idle');
+      showToast(t('Standing', 'Berdiri'));
+      return;
+    }
+
+    const items = getActiveItems();
+    const nearChair = findClosestItem(items, 'chair', sim.charX, sim.charZ, 1.55);
+    if (nearChair) {
+      startWalkToActivity('sitting_chair', nearChair.item.uid);
+      return;
+    }
+    const nearDiningChair = findClosestItem(items, 'dining_chair', sim.charX, sim.charZ, 1.65);
+    if (nearDiningChair) {
+      startWalkToActivity('eating_table', nearDiningChair.item.uid);
+      return;
+    }
+    const nearBed = findClosestItem(items, 'bed', sim.charX, sim.charZ, 1.85);
+    if (nearBed) {
+      startWalkToActivity('sitting_bed', nearBed.item.uid);
+      return;
+    }
+
+    sim.walkTarget = null;
+    sim.activeAction = 'sitting_floor';
+    setActivity('sitting_floor');
+    playSoftClick(stateRef.current.soundEnabled);
+    showToast(t('Sitting on floor', 'Duduk di lantai'));
   };
 
   const triggerJump = () => {
@@ -553,15 +1097,16 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     if (stateRef.current.activeRoom === 'kitchen') {
       setKitchenLightOn((prev) => {
         const next = !prev;
+        setLampOn(next);
         playLampSwitch(stateRef.current.soundEnabled, next);
-        showToast(next ? t('Kitchen light on', 'Lampu dapur dinyalakan') : t('Kitchen light off', 'Lampu dapur dimatikan'));
+        showToast(next ? t('Lights turned on', 'Lampu dinyalakan') : t('Lights turned off', 'Lampu dimatikan'));
         return next;
       });
     } else {
       setLampOn((prev) => {
         const next = !prev;
         playLampSwitch(stateRef.current.soundEnabled, next);
-        showToast(next ? t('Lamp turned on', 'Lampu belajar dinyalakan') : t('Lamp turned off', 'Lampu belajar dimatikan'));
+        showToast(next ? t('Lamp turned on', 'Lampu dinyalakan') : t('Lamp turned off', 'Lampu dimatikan'));
         return next;
       });
     }
@@ -578,11 +1123,10 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       );
       return next;
     });
-    // If character is currently cooking or washing, re-target smoothly to the swapped spot
     if (simRef.current.activeAction === 'cooking') {
-      window.setTimeout(() => startWalkToActivity('cooking'), 60);
+      window.setTimeout(() => startWalkToActivity('cooking', simRef.current.activeSitUid ?? undefined), 60);
     } else if (simRef.current.activeAction === 'washing_dishes') {
-      window.setTimeout(() => startWalkToActivity('washing_dishes'), 60);
+      window.setTimeout(() => startWalkToActivity('washing_dishes', simRef.current.activeSitUid ?? undefined), 60);
     }
   };
 
@@ -617,7 +1161,7 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     setTimeHours(target);
     if (preset === 'night') {
       if (stateRef.current.activeRoom === 'kitchen' && !stateRef.current.kitchenLightOn) setKitchenLightOn(true);
-      if (stateRef.current.activeRoom === 'bedroom' && !stateRef.current.lampOn) setLampOn(true);
+      if (!stateRef.current.lampOn) setLampOn(true);
     }
     playCozyChime(stateRef.current.soundEnabled, preset === 'night');
   };
@@ -630,160 +1174,172 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     else applyTimePreset('morning');
   };
 
-  const startWalkToActivity = (targetAct: CharacterActivity, itemOverride?: string) => {
-    const sim = simRef.current;
-    if (targetAct === 'idle') {
-      sim.walkTarget = null;
-      stepOutOfSeatedState();
-      sim.activeAction = 'idle';
-      setActivity('idle');
-      playSoftClick(stateRef.current.soundEnabled);
-      return;
-    }
-
-    if (stateRef.current.activeRoom === 'kitchen') {
-      const kp = stateRef.current.kitchenPlacements;
-      const layout = stateRef.current.kitchenLayout;
-      if (targetAct === 'cooking') {
-        const stoveX = getModuleWorldX(kp.kitchen_set, layout, 'stove');
-        sim.walkTarget = {
-          x: THREE.MathUtils.clamp(stoveX, -3.25, 3.25),
-          z: THREE.MathUtils.clamp(kp.kitchen_set.z + 0.72, -0.55, 0.95),
-          then: { act: 'cooking', item: 'stove' },
-        };
-        sim.activeAction = 'walking';
-        setActivity('walking');
-        playSoftClick(stateRef.current.soundEnabled);
-        return;
-      }
-      if (targetAct === 'washing_dishes') {
-        const sinkX = getModuleWorldX(kp.kitchen_set, layout, 'sink');
-        sim.walkTarget = {
-          x: THREE.MathUtils.clamp(sinkX, -3.25, 3.25),
-          z: THREE.MathUtils.clamp(kp.kitchen_set.z + 0.72, -0.55, 0.95),
-          then: { act: 'washing_dishes', item: 'sink' },
-        };
-        sim.activeAction = 'walking';
-        setActivity('walking');
-        playSoftClick(stateRef.current.soundEnabled);
-        return;
-      }
-      if (targetAct === 'eating_table') {
-        const chairKey: 'dining_chair_l' | 'dining_chair_r' =
-          itemOverride === 'dining_chair_r' ? 'dining_chair_r' : 'dining_chair_l';
-        sim.diningChairUsed = chairKey;
-        const ch = kp[chairKey];
-        const approach = localToWorldXZ(ch, 0, 0.45);
-        sim.walkTarget = {
-          x: THREE.MathUtils.clamp(approach.x, -3.25, 3.25),
-          z: THREE.MathUtils.clamp(approach.z, -0.95, 0.98),
-          then: { act: 'eating_table', item: chairKey },
-        };
-        sim.activeAction = 'walking';
-        setActivity('walking');
-        playSoftClick(stateRef.current.soundEnabled);
-        return;
-      }
-      return;
-    }
-
-    // Bedroom activities
-    const curPlacements = stateRef.current.placements;
-    if (targetAct === 'sitting_chair' || targetAct === 'using_pc') {
-      const ch = curPlacements.chair;
-      const approach = localToWorldXZ(ch, 0, 0.48);
-      sim.walkTarget = {
-        x: THREE.MathUtils.clamp(approach.x, -3.25, 3.25),
-        z: THREE.MathUtils.clamp(approach.z, -0.95, 0.98),
-        then: { act: targetAct, item: 'chair' },
-      };
-      sim.activeAction = 'walking';
-      setActivity('walking');
-      playSoftClick(stateRef.current.soundEnabled);
-      return;
-    }
-    if (targetAct === 'sitting_bed' || targetAct === 'sleeping_bed') {
-      const bed = curPlacements.bed;
-      const approach = localToWorldXZ(bed, 0.08, 0.86);
-      sim.walkTarget = {
-        x: THREE.MathUtils.clamp(approach.x, -3.25, 3.25),
-        z: THREE.MathUtils.clamp(approach.z, -0.95, 0.98),
-        then: { act: targetAct, item: itemOverride ?? 'bed' },
-      };
-      sim.activeAction = 'walking';
-      setActivity('walking');
-      if (targetAct === 'sleeping_bed') playCozyChime(stateRef.current.soundEnabled, true);
-      else playSoftClick(stateRef.current.soundEnabled);
-    }
-  };
-
   const handleContextInteract = () => {
     const sim = simRef.current;
     const act = sim.activeAction;
-    if (stateRef.current.activeRoom === 'bedroom') {
-      if (act === 'sitting_bed') return startWalkToActivity('sleeping_bed', 'bed');
-      if (act === 'sleeping_bed' || act === 'using_pc') return startWalkToActivity('idle');
-      if (act === 'sitting_chair') {
-        sim.activeAction = 'using_pc';
-        setActivity('using_pc');
-        playSoftClick(stateRef.current.soundEnabled);
-        showToast(t('Using Laptop', 'Menggunakan Laptop'));
-        return;
-      }
-      const near = sim.nearbyItem;
-      if (!near) return triggerEmoteAction('waving', t('Waving', 'Melambai'));
-      if (near === 'bed') startWalkToActivity('sitting_bed', 'bed');
-      else if (near === 'chair') startWalkToActivity('sitting_chair', 'chair');
-      else if (near === 'pc') startWalkToActivity('using_pc', 'chair');
-      else if (near === 'lamp') toggleLampOrLight();
-      else if (near === 'painting') cyclePainting();
-      else if (near === 'alarm_clock') applyTimePreset(sim.timeHours >= 19 || sim.timeHours < 6 ? 'morning' : 'night');
-      else if (near === 'plant') triggerEmoteAction('waving', t('Caring for plant', 'Merawat Tanaman'));
-      else if (near === 'wardrobe') triggerEmoteAction('stretching', t('Checking outfit', 'Melihat Pakaian di Lemari'));
+    if (act === 'sitting_bed') return startWalkToActivity('sleeping_bed', sim.activeSitUid ?? undefined);
+    if (
+      act === 'sleeping_bed' ||
+      act === 'using_pc' ||
+      act === 'cooking' ||
+      act === 'washing_dishes' ||
+      act === 'eating_table'
+    ) {
+      return startWalkToActivity('idle');
+    }
+    if (act === 'sitting_chair') {
+      sim.activeAction = 'using_pc';
+      setActivity('using_pc');
+      playSoftClick(stateRef.current.soundEnabled);
+      showToast(t('Using Laptop', 'Menggunakan Laptop'));
       return;
     }
 
-    // Kitchen context interaction
-    if (act === 'cooking' || act === 'washing_dishes' || act === 'eating_table') {
-      return startWalkToActivity('idle');
-    }
     const near = sim.nearbyItem;
-    if (near === 'stove') startWalkToActivity('cooking');
-    else if (near === 'sink') startWalkToActivity('washing_dishes');
-    else if (near === 'plate') cyclePlateContent();
-    else if (near === 'fridge') triggerEmoteAction('waving', t('Opened Fridge', 'Membuka Kulkas'));
-    else if (near === 'water_dispenser') triggerEmoteAction('waving', t('Getting Water', 'Mengambil Air Minum'));
-    else if (near === 'dining_chair_l' || near === 'dining_table') startWalkToActivity('eating_table', 'dining_chair_l');
-    else if (near === 'dining_chair_r') startWalkToActivity('eating_table', 'dining_chair_r');
+    if (!near) return triggerEmoteAction('waving', t('Waving', 'Melambai'));
+
+    if (near.id === 'bed') startWalkToActivity('sitting_bed', near.uid);
+    else if (near.id === 'chair') startWalkToActivity('sitting_chair', near.uid);
+    else if (near.id === 'pc') {
+      const nearChair = findClosestItem(getActiveItems(), 'chair', sim.charX, sim.charZ, 3.0);
+      if (nearChair) startWalkToActivity('using_pc', nearChair.item.uid);
+      else triggerEmoteAction('waving', t('Place a Study Chair nearby to use Laptop', 'Taruh Kursi Belajar dekat laptop untuk memakainya'));
+    } else if (near.id === 'dining_chair') startWalkToActivity('eating_table', near.uid);
+    else if (near.id === 'dining_table') startWalkToActivity('eating_table');
+    else if (near.id === 'kitchen_set') {
+      if (near.subZone === 'sink') startWalkToActivity('washing_dishes', near.uid);
+      else startWalkToActivity('cooking', near.uid);
+    } else if (near.id === 'plate') cyclePlateContent();
+    else if (near.id === 'lamp') toggleLampOrLight();
+    else if (near.id === 'painting') cyclePainting();
+    else if (near.id === 'alarm_clock') applyTimePreset(sim.timeHours >= 19 || sim.timeHours < 6 ? 'morning' : 'night');
+    else if (near.id === 'fridge') triggerEmoteAction('waving', t('Opened Fridge', 'Membuka Kulkas'));
+    else if (near.id === 'water_dispenser') triggerEmoteAction('waving', t('Getting Water', 'Mengambil Air Minum'));
+    else if (near.id === 'glass' || near.id === 'pitcher') triggerEmoteAction('waving', t('Pouring Water', 'Menuang Air Minum'));
+    else if (near.id === 'plant' || near.id === 'kitchen_plant') triggerEmoteAction('waving', t('Caring for plant', 'Merawat Tanaman'));
+    else if (near.id === 'wardrobe') triggerEmoteAction('stretching', t('Checking outfit', 'Melihat Pakaian di Lemari'));
     else triggerEmoteAction('waving', t('Waving', 'Melambai'));
   };
 
+  const addItemToRoom = (itemId: DecorItemId) => {
+    const room = stateRef.current.activeRoom;
+    const meta = DECOR_LIBRARY[itemId];
+    const items = getActiveItems(room);
+    const uid = `${room === 'kitchen' ? 'kt' : 'br'}_${itemId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+
+    const countSame = items.filter((i) => i.id === itemId).length;
+    const staggerX = ((countSame % 4) - 1.5) * 0.28;
+
+    let x = 0;
+    let y = 0;
+    let z = 0.25;
+
+    if (meta.surface === 'wall') {
+      const winX = room === 'kitchen' ? stateRef.current.kitchenWindowX : stateRef.current.bedroomWindowX;
+      x = winX > 0 ? -2.2 + staggerX * 0.5 : 2.2 + staggerX * 0.5;
+      x = Number(THREE.MathUtils.clamp(x, ROOM_BOUNDS.minX + meta.halfW, ROOM_BOUNDS.maxX - meta.halfW).toFixed(3));
+      y = 1.92;
+      z = ROOM_BOUNDS.wallZ + 0.04;
+    } else if (meta.surface === 'tabletop') {
+      const surf =
+        findClosestItem(items, ['dining_table', 'desk', 'kitchen_set'], simRef.current.charX, simRef.current.charZ)?.item ??
+        items.find((i) => i.id === 'dining_table' || i.id === 'desk' || i.id === 'kitchen_set');
+      if (surf) {
+        const sm = DECOR_LIBRARY[surf.id];
+        x = Number(
+          THREE.MathUtils.clamp(
+            surf.x + staggerX * 0.7,
+            surf.x - sm.halfW + 0.14,
+            surf.x + sm.halfW - 0.14,
+          ).toFixed(3),
+        );
+        z = Number(
+          THREE.MathUtils.clamp(surf.z, surf.z - sm.halfD + 0.1, surf.z + sm.halfD - 0.1).toFixed(3),
+        );
+        y = SURFACE_SUPPORT_HEIGHTS[surf.id] ?? 0;
+      } else {
+        x = Number(THREE.MathUtils.clamp(simRef.current.charX + staggerX, -3.2, 3.2).toFixed(3));
+        z = Number(THREE.MathUtils.clamp(0.18 + (countSame % 2) * 0.22, ROOM_BOUNDS.minZ + 0.2, ROOM_BOUNDS.maxZ - 0.2).toFixed(3));
+      }
+    } else {
+      const baseX = itemId === 'kitchen_set' ? 0 : simRef.current.charX + staggerX * 0.9;
+      x = Number(
+        THREE.MathUtils.clamp(
+          baseX,
+          ROOM_BOUNDS.minX + meta.halfW * 0.7,
+          ROOM_BOUNDS.maxX - meta.halfW * 0.7,
+        ).toFixed(3),
+      );
+      z = Number(
+        THREE.MathUtils.clamp(
+          itemId === 'kitchen_set' ? -0.94 : 0.15 + (countSame % 3) * 0.18,
+          ROOM_BOUNDS.minZ + meta.halfD * 0.6,
+          ROOM_BOUNDS.maxZ - meta.halfD * 0.6,
+        ).toFixed(3),
+      );
+    }
+
+    const newItem: PlacedDecorItem = { uid, id: itemId, x, y, z, rotY: 0 };
+    setActiveRoomItems(room, (prev) => [...prev, newItem]);
+    if (stateRef.current.mode !== 'decorate') {
+      putDownCarriedItem(true);
+      setMode('decorate');
+    }
+    setSelectedUid(uid);
+    playSoftClick(stateRef.current.soundEnabled);
+    showToast(
+      t(
+        `Added ${getDecorLabel(itemId)} to ${room === 'kitchen' ? 'Kitchen' : 'Bedroom'}`,
+        `Menambahkan ${getDecorLabel(itemId)} ke ${room === 'kitchen' ? 'Dapur' : 'Kamar Tidur'}`,
+      ),
+    );
+  };
+
+  const deleteSelectedFurniture = () => {
+    const uid = stateRef.current.selectedUid;
+    if (!uid || uid === 'window') return;
+    const room = stateRef.current.activeRoom;
+    const existing = getActiveItems(room).find((i) => i.uid === uid);
+    if (!existing) return;
+
+    if (simRef.current.activeSitUid === uid) {
+      simRef.current.walkTarget = null;
+      simRef.current.activeAction = 'idle';
+      simRef.current.activeSitUid = null;
+      setActivity('idle');
+    }
+    if (simRef.current.carriedItem?.uid === uid) {
+      simRef.current.carriedItem = null;
+      setCarriedItem(null);
+    }
+
+    setActiveRoomItems(room, (prev) => prev.filter((it) => it.uid !== uid));
+    setSelectedUid(null);
+    playSoftClick(stateRef.current.soundEnabled);
+    showToast(t(`Removed ${getDecorLabel(existing.id)}`, `Menghapus ${getDecorLabel(existing.id)}`));
+  };
+
   const rotateSelectedFurniture = () => {
-    if (!selectedFurniture || selectedFurniture === 'window') return;
-    if (stateRef.current.activeRoom === 'kitchen' && isAnyKitchenFurnitureId(selectedFurniture)) {
-      const meta = KITCHEN_FURNITURE_CATALOG[selectedFurniture];
-      if (!meta.rotatable) return;
-      setKitchenPlacements((prev) => ({
-        ...prev,
-        [selectedFurniture]: { ...prev[selectedFurniture], rotY: prev[selectedFurniture].rotY + Math.PI / 2 },
-      }));
-      playSoftClick(stateRef.current.soundEnabled);
-      return;
-    }
-    if (!isAnyKitchenFurnitureId(selectedFurniture)) {
-      const meta = FURNITURE_CATALOG[selectedFurniture];
-      if (!meta.rotatable) return;
-      setPlacements((prev) => ({
-        ...prev,
-        [selectedFurniture]: { ...prev[selectedFurniture], rotY: prev[selectedFurniture].rotY + Math.PI / 2 },
-      }));
-      playSoftClick(stateRef.current.soundEnabled);
-    }
+    const uid = stateRef.current.selectedUid;
+    if (!uid || uid === 'window') return;
+    const room = stateRef.current.activeRoom;
+    const target = getActiveItems(room).find((it) => it.uid === uid);
+    if (!target || !DECOR_LIBRARY[target.id].rotatable) return;
+
+    setActiveRoomItems(room, (prev) =>
+      prev.map((it) => (it.uid === uid ? { ...it, rotY: it.rotY + Math.PI / 2 } : it)),
+    );
+    playSoftClick(stateRef.current.soundEnabled);
   };
 
   const resetRoomLayout = () => {
+    simRef.current.activeSitUid = null;
+    simRef.current.carriedItem = null;
+    setCarriedItem(null);
+    setSelectedUid(null);
+
     if (stateRef.current.activeRoom === 'kitchen') {
-      setKitchenPlacements(createDefaultKitchenPlacements());
+      setKitchenItems(createDefaultKitchenItems());
       setKitchenWindowX(-1.55);
       setKitchenLayout('stove_left');
       setPlateContent('food');
@@ -791,7 +1347,7 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       simRef.current.charZ = 0.45;
       showToast(t('Kitchen layout reset', 'Tata letak dapur dikembalikan'));
     } else {
-      setPlacements(createDefaultPlacements());
+      setBedroomItems(createDefaultBedroomItems());
       setBedroomWindowX(-0.05);
       simRef.current.charX = -0.2;
       simRef.current.charZ = 0.45;
@@ -803,9 +1359,13 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     playSoftClick(stateRef.current.soundEnabled);
   };
 
-  // Fresh callback bridge for single keyboard listener
+  // Fresh callback bridge for global keyboard listener (never re-binds listener on render)
   const keyActionsRef = useRef({
     handleContextInteract,
+    handlePickUp,
+    handlePutDown,
+    handleSitOrStand,
+    handleToggleCrouch,
     triggerJump,
     triggerEmoteAction,
     startWalkToActivity,
@@ -813,12 +1373,21 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     cyclePainting,
     cycleTimePreset,
     rotateSelectedFurniture,
+    deleteSelectedFurniture,
     swapKitchenStoveSink,
     nudgeCurrentWindow,
     switchRoom,
+    zoomCameraBy,
+    resetCameraView,
+    putDownCarriedItem,
+    getActiveItems,
   });
   keyActionsRef.current = {
     handleContextInteract,
+    handlePickUp,
+    handlePutDown,
+    handleSitOrStand,
+    handleToggleCrouch,
     triggerJump,
     triggerEmoteAction,
     startWalkToActivity,
@@ -826,21 +1395,62 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     cyclePainting,
     cycleTimePreset,
     rotateSelectedFurniture,
+    deleteSelectedFurniture,
     swapKitchenStoveSink,
     nudgeCurrentWindow,
     switchRoom,
+    zoomCameraBy,
+    resetCameraView,
+    putDownCarriedItem,
+    getActiveItems,
   };
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const code = e.code;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+
+      const code = resolveKeyCode(e);
+      if (!code) return;
+
+      // Prevent focused UI buttons from intercepting Space/Arrow/Enter or scrolling the page
+      if (document.activeElement instanceof HTMLButtonElement) {
+        document.activeElement.blur();
+      }
+      if (
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight' ||
+        code === 'Space' ||
+        code === 'Tab'
+      ) {
+        e.preventDefault();
+      }
+
       keysRef.current[code] = true;
+      keysRef.current.ShiftLeft = e.shiftKey;
       if (e.repeat) return;
 
+      const act = keyActionsRef.current;
+      const curLangId = langRef.current === 'id';
+
+      if (code === 'KeyM') {
+        onSetMenuOpenRef.current(!stateRef.current.menuOpen);
+        return;
+      }
+      if (stateRef.current.menuOpen) {
+        if (code === 'Escape') onSetMenuOpenRef.current(false);
+        return;
+      }
+
       if (code === 'Tab') {
-        e.preventDefault();
-        keyActionsRef.current.switchRoom(stateRef.current.activeRoom === 'bedroom' ? 'kitchen' : 'bedroom');
+        act.switchRoom(stateRef.current.activeRoom === 'bedroom' ? 'kitchen' : 'bedroom');
         return;
       }
       if (code === 'KeyH') {
@@ -852,116 +1462,165 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
         return;
       }
       if (code === 'KeyB') {
+        if (stateRef.current.mode === 'play') act.putDownCarriedItem(true);
         setMode((m) => (m === 'play' ? 'decorate' : 'play'));
-        setContextTarget(null);
+        setContextTargetId(null);
         playSoftClick(stateRef.current.soundEnabled);
         return;
       }
+      if (code === 'Equal' || code === 'NumpadAdd') {
+        act.zoomCameraBy(1.16);
+        return;
+      }
+      if (code === 'Minus' || code === 'NumpadSubtract') {
+        act.zoomCameraBy(1 / 1.16);
+        return;
+      }
+      if (code === 'Digit0' || code === 'Numpad0') {
+        act.resetCameraView();
+        return;
+      }
+      if (code === 'Escape' && pseudoFullscreenRef.current) {
+        setPseudoFullscreen(false);
+        setIsFullscreen(false);
+        return;
+      }
       if (code === 'BracketLeft') {
-        keyActionsRef.current.nudgeCurrentWindow(-0.22);
+        act.nudgeCurrentWindow(-0.22);
         return;
       }
       if (code === 'BracketRight') {
-        keyActionsRef.current.nudgeCurrentWindow(0.22);
+        act.nudgeCurrentWindow(0.22);
         return;
       }
-      if (code === 'KeyX' && stateRef.current.activeRoom === 'kitchen') {
-        keyActionsRef.current.swapKitchenStoveSink();
+      if (code === 'KeyX') {
+        act.swapKitchenStoveSink();
         return;
       }
+
       if (stateRef.current.mode === 'decorate') {
-        if (code === 'KeyR') keyActionsRef.current.rotateSelectedFurniture();
+        if (code === 'KeyR') act.rotateSelectedFurniture();
+        else if (code === 'Delete' || code === 'Backspace') act.deleteSelectedFurniture();
+        else if (code === 'KeyQ') setShowLibraryPicker((v) => !v);
         return;
       }
+
+      const activeItems = act.getActiveItems();
+      const hasKitchenSet = activeItems.some((i) => i.id === 'kitchen_set');
+      const hasDiningChair = activeItems.some((i) => i.id === 'dining_chair');
 
       if (code === 'Space') {
-        e.preventDefault();
-        keyActionsRef.current.triggerJump();
+        act.triggerJump();
       } else if (code === 'KeyE') {
-        keyActionsRef.current.handleContextInteract();
+        act.handleContextInteract();
+      } else if (code === 'KeyC') {
+        act.handleToggleCrouch();
+      } else if (code === 'KeyG') {
+        if (simRef.current.carriedItem) act.handlePutDown();
+        else act.handlePickUp();
       } else if (code === 'KeyF' || code === 'Escape') {
-        keyActionsRef.current.startWalkToActivity('idle');
+        act.handleSitOrStand();
       } else if (code === 'Digit1') {
-        keyActionsRef.current.triggerEmoteAction('waving', lang === 'id' ? 'Melambai' : 'Waving');
+        act.triggerEmoteAction('waving', curLangId ? 'Melambai' : 'Waving');
       } else if (code === 'Digit2') {
-        keyActionsRef.current.triggerEmoteAction('dancing', lang === 'id' ? 'Menari' : 'Dancing');
+        act.triggerEmoteAction('dancing', curLangId ? 'Menari' : 'Dancing');
       } else if (code === 'Digit3') {
-        keyActionsRef.current.triggerEmoteAction('stretching', lang === 'id' ? 'Peregangan / Ceria' : 'Stretch / Cheer');
+        act.triggerEmoteAction('stretching', curLangId ? 'Peregangan / Ceria' : 'Stretch / Cheer');
       } else if (code === 'Digit4') {
-        keyActionsRef.current.triggerEmoteAction('exercising', lang === 'id' ? 'Olahraga / Latihan' : 'Exercise / Form');
+        act.triggerEmoteAction('exercising', curLangId ? 'Olahraga / Latihan' : 'Exercise / Form');
       } else if (code === 'Digit5') {
-        if (stateRef.current.activeRoom === 'kitchen') keyActionsRef.current.startWalkToActivity('cooking');
-        else keyActionsRef.current.startWalkToActivity('sitting_chair', 'chair');
+        if (hasKitchenSet && stateRef.current.activeRoom === 'kitchen') act.startWalkToActivity('cooking');
+        else if (activeItems.some((i) => i.id === 'chair')) act.startWalkToActivity('sitting_chair');
+        else if (hasKitchenSet) act.startWalkToActivity('cooking');
       } else if (code === 'Digit6') {
-        if (stateRef.current.activeRoom === 'kitchen') keyActionsRef.current.startWalkToActivity('washing_dishes');
-        else keyActionsRef.current.startWalkToActivity('sitting_bed', 'bed');
+        if (hasKitchenSet && stateRef.current.activeRoom === 'kitchen') act.startWalkToActivity('washing_dishes');
+        else if (activeItems.some((i) => i.id === 'bed')) act.startWalkToActivity('sitting_bed');
+        else if (hasKitchenSet) act.startWalkToActivity('washing_dishes');
       } else if (code === 'Digit7') {
-        if (stateRef.current.activeRoom === 'kitchen') keyActionsRef.current.startWalkToActivity('eating_table', 'dining_chair_l');
-        else keyActionsRef.current.startWalkToActivity('sleeping_bed', 'bed');
+        if (hasDiningChair && stateRef.current.activeRoom === 'kitchen') act.startWalkToActivity('eating_table');
+        else if (activeItems.some((i) => i.id === 'bed')) act.startWalkToActivity('sleeping_bed');
+        else if (hasDiningChair) act.startWalkToActivity('eating_table');
       } else if (code === 'KeyL') {
-        keyActionsRef.current.toggleLampOrLight();
-      } else if (code === 'KeyP' && stateRef.current.activeRoom === 'bedroom') {
-        keyActionsRef.current.cyclePainting();
+        act.toggleLampOrLight();
+      } else if (code === 'KeyP') {
+        if (activeItems.some((i) => i.id === 'painting')) act.cyclePainting();
       } else if (code === 'KeyT') {
-        keyActionsRef.current.cycleTimePreset();
+        act.cycleTimePreset();
       }
     };
-    const up = (e: KeyboardEvent) => {
-      keysRef.current[e.code] = false;
-    };
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
-    return () => {
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
-    };
-  }, [lang]);
 
-  // Sync bedroom & kitchen placements + movable windows + lights + swap state
+    const up = (e: KeyboardEvent) => {
+      const code = resolveKeyCode(e);
+      if (code) keysRef.current[code] = false;
+      keysRef.current.ShiftLeft = e.shiftKey;
+      if (!e.shiftKey) keysRef.current.ShiftRight = false;
+    };
+
+    const clearKeys = () => {
+      keysRef.current = {};
+    };
+
+    window.addEventListener('keydown', down, { capture: true });
+    window.addEventListener('keyup', up, { capture: true });
+    window.addEventListener('blur', clearKeys);
+    document.addEventListener('visibilitychange', clearKeys);
+    return () => {
+      window.removeEventListener('keydown', down, { capture: true });
+      window.removeEventListener('keyup', up, { capture: true });
+      window.removeEventListener('blur', clearKeys);
+      document.removeEventListener('visibilitychange', clearKeys);
+    };
+  }, []);
+
+  // Sync unified room item managers whenever items, states, or held item change
   useEffect(() => {
-    const br = bedroomRef.current;
-    if (!br) return;
-    for (const id of FURNITURE_ORDER) {
-      const p = placements[id];
-      const grp = br.furnitureMap[id];
-      if (grp && p) {
-        grp.position.set(p.x, p.y, p.z);
-        grp.rotation.set(0, p.rotY, 0);
-      }
-    }
-  }, [placements]);
+    bedroomRef.current?.itemManager.sync(
+      bedroomItems,
+      carriedItem?.room === 'bedroom' ? carriedItem.uid : null,
+      {
+        lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [bedroomItems, carriedItem, lampOn, paintingArt, kitchenLayout, plateContent]);
+
+  useEffect(() => {
+    kitchenRef.current?.itemManager.sync(
+      kitchenItems,
+      carriedItem?.room === 'kitchen' ? carriedItem.uid : null,
+      {
+        lampOn: kitchenLightOn || lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [kitchenItems, carriedItem, kitchenLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
 
   useEffect(() => {
     bedroomRef.current?.setWindowX(bedroomWindowX);
   }, [bedroomWindowX]);
 
   useEffect(() => {
-    const kt = kitchenRef.current;
-    if (!kt) return;
-    for (const id of KITCHEN_FURNITURE_ORDER) {
-      const p = kitchenPlacements[id];
-      const grp = kt.furnitureMap[id];
-      if (grp && p) {
-        grp.position.set(p.x, p.y, p.z);
-        grp.rotation.set(0, p.rotY, 0);
-      }
-    }
-  }, [kitchenPlacements]);
-
-  useEffect(() => {
     kitchenRef.current?.setWindowX(kitchenWindowX);
   }, [kitchenWindowX]);
 
   useEffect(() => {
-    kitchenRef.current?.setKitchenLayout(kitchenLayout);
+    bedroomRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
+    kitchenRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
   }, [kitchenLayout]);
 
   useEffect(() => {
-    kitchenRef.current?.setPlateContent(plateContent);
+    bedroomRef.current?.itemManager.setPlateContentAll(plateContent);
+    kitchenRef.current?.itemManager.setPlateContentAll(plateContent);
   }, [plateContent]);
 
   useEffect(() => {
-    bedroomRef.current?.setLampState(lampOn);
+    bedroomRef.current?.itemManager.setLampStateAll(lampOn);
   }, [lampOn]);
 
   useEffect(() => {
@@ -969,10 +1628,11 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
   }, [kitchenLightOn]);
 
   useEffect(() => {
-    bedroomRef.current?.setPaintingArt(paintingArt);
+    bedroomRef.current?.itemManager.setPaintingArtAll(paintingArt);
+    kitchenRef.current?.itemManager.setPaintingArtAll(paintingArt);
   }, [paintingArt]);
 
-  // Mount Three.js Scene holding BOTH Bedroom & Kitchen (instant zero-flicker switch!)
+  // Mount Three.js Scene holding BOTH Bedroom & Kitchen sharing 1 DecorLibraryContext
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -1044,41 +1704,38 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     scene.add(fillLight);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const bedroom = buildBedroomScene(maxAniso);
-    const kitchen = buildKitchenScene(maxAniso);
+    const decorCtx = createDecorLibraryContext(maxAniso);
+    const bedroom = buildBedroomScene(maxAniso, decorCtx);
+    const kitchen = buildKitchenScene(maxAniso, decorCtx);
     bedroomRef.current = bedroom;
     kitchenRef.current = kitchen;
     scene.add(bedroom.roomGroup, kitchen.roomGroup);
 
-    // Apply initial states
-    const init = initialStateRef.current;
-    bedroom.setWindowX(init.bedroomWindowX);
-    for (const id of FURNITURE_ORDER) {
-      const p = init.placements[id];
-      const grp = bedroom.furnitureMap[id];
-      if (grp && p) {
-        grp.position.set(p.x, p.y, p.z);
-        grp.rotation.set(0, p.rotY, 0);
-      }
-    }
-    bedroom.setLampState(init.lampOn);
-    bedroom.setPaintingArt(init.paintingArt);
-    bedroom.updateClocks(init.timeHours);
+    // Apply initial states cleanly to both unified rooms
+    const curState = stateRef.current;
+    bedroom.setWindowX(curState.bedroomWindowX);
+    bedroom.itemManager.sync(curState.bedroomItems, curState.carriedItem?.room === 'bedroom' ? curState.carriedItem.uid : null, {
+      lampOn: curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    bedroom.itemManager.updateClocksAll(simRef.current.timeHours);
 
-    kitchen.setWindowX(init.kitchenWindowX);
-    kitchen.setKitchenLayout(init.kitchenLayout);
-    kitchen.setPlateContent(init.plateContent);
-    kitchen.setLightState(init.kitchenLightOn);
-    for (const id of KITCHEN_FURNITURE_ORDER) {
-      const p = init.kitchenPlacements[id];
-      const grp = kitchen.furnitureMap[id];
-      if (grp && p) {
-        grp.position.set(p.x, p.y, p.z);
-        grp.rotation.set(0, p.rotY, 0);
-      }
-    }
-    bedroom.roomGroup.visible = stateRef.current.activeRoom === 'bedroom';
-    kitchen.roomGroup.visible = stateRef.current.activeRoom === 'kitchen';
+    kitchen.setWindowX(curState.kitchenWindowX);
+    kitchen.itemManager.sync(curState.kitchenItems, curState.carriedItem?.room === 'kitchen' ? curState.carriedItem.uid : null, {
+      lampOn: curState.kitchenLightOn || curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    kitchen.setLightState(curState.kitchenLightOn);
+    kitchen.itemManager.updateClocksAll(simRef.current.timeHours);
+
+    bedroom.roomGroup.visible = curState.activeRoom === 'bedroom';
+    kitchen.roomGroup.visible = curState.activeRoom === 'kitchen';
 
     // Character doll
     const charAnchor = new THREE.Group();
@@ -1118,111 +1775,216 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     let downX = 0;
     let downY = 0;
 
+    const activePointers = new Map<number, { x: number; y: number }>();
+    const pinchPrev = { dist: 0, midX: 0, midY: 0 };
+    let panDrag: {
+      pointerId: number;
+      lastX: number;
+      lastY: number;
+      active: boolean;
+      forcePan: boolean;
+    } | null = null;
+    let uiZoomTimer = 0;
+    const scheduleCamUiSync = () => {
+      if (uiZoomTimer) return;
+      uiZoomTimer = window.setTimeout(() => {
+        uiZoomTimer = 0;
+        syncCamUi();
+      }, 60);
+    };
+
+    const getWorldPerPx = () => {
+      const baseZ = stateRef.current.mode === 'decorate' ? 6.65 : 5.45;
+      const dist = THREE.MathUtils.clamp(baseZ / camViewRef.current.zoom, 1.85, 11.2);
+      return (2 * dist * Math.tan(THREE.MathUtils.degToRad(17.5))) / Math.max(240, renderer.domElement.clientHeight);
+    };
+
     const updateNdc = (ev: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
       pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
     };
 
+    const handleWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      const factor = Math.exp(-ev.deltaY * 0.0014);
+      camViewRef.current.zoom = THREE.MathUtils.clamp(camViewRef.current.zoom * factor, 0.55, 2.6);
+      scheduleCamUiSync();
+    };
+
+    const handleContextMenu = (ev: MouseEvent) => {
+      ev.preventDefault();
+    };
+
     const handlePointerDown = (ev: PointerEvent) => {
+      focusGameViewport();
+      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (activePointers.size === 2) {
+        dragRef.current = null;
+        panDrag = null;
+        const pts = Array.from(activePointers.values());
+        pinchPrev.dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchPrev.midX = (pts[0].x + pts[1].x) * 0.5;
+        pinchPrev.midY = (pts[0].y + pts[1].y) * 0.5;
+        return;
+      }
+
       downX = ev.clientX;
       downY = ev.clientY;
+      const explicitPan =
+        ev.button === 2 ||
+        ev.button === 1 ||
+        (ev.button === 0 && (stateRef.current.panMode || ev.shiftKey || ev.altKey));
+
+      if (explicitPan) {
+        panDrag = {
+          pointerId: ev.pointerId,
+          lastX: ev.clientX,
+          lastY: ev.clientY,
+          active: true,
+          forcePan: true,
+        };
+        renderer.domElement.style.cursor = 'grabbing';
+        return;
+      }
+
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
 
       const isKitchen = stateRef.current.activeRoom === 'kitchen';
-      const pickables = isKitchen ? kitchen.pickableHitboxes : bedroom.pickableHitboxes;
-      const hits = raycaster.intersectObjects(pickables, false);
-      const hitId = hits[0]?.object.userData.furnitureId as AnyFurnitureId | undefined;
+      const activeScene = isKitchen ? kitchen : bedroom;
+      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(activeScene.windowHitbox), false);
+      const hitUid = hits[0]?.object.userData.itemUid as string | undefined;
 
       if (stateRef.current.mode === 'decorate') {
-        if (!hitId) {
-          setSelectedFurniture(null);
+        if (!hitUid) {
+          setSelectedUid(null);
+          if (ev.button === 0) {
+            panDrag = {
+              pointerId: ev.pointerId,
+              lastX: ev.clientX,
+              lastY: ev.clientY,
+              active: false,
+              forcePan: false,
+            };
+          }
           return;
         }
-        setSelectedFurniture(hitId);
+        setSelectedUid(hitUid);
 
-        if (hitId === 'window') {
+        if (hitUid === 'window') {
           const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -(ROOM_BOUNDS.wallZ + 0.02));
           raycaster.ray.intersectPlane(plane, tmpHit);
           const curWinX = isKitchen ? stateRef.current.kitchenWindowX : stateRef.current.bedroomWindowX;
           dragRef.current = {
-            id: 'window',
+            targetUid: 'window',
             plane,
             offset: new THREE.Vector3(curWinX - tmpHit.x, 0, 0),
-            deskChildren: [],
-            tableChildren: [],
+            children: [],
           };
           renderer.domElement.style.cursor = 'ew-resize';
           playSoftClick(stateRef.current.soundEnabled);
           return;
         }
 
-        if (isKitchen && isAnyKitchenFurnitureId(hitId)) {
-          const kp = stateRef.current.kitchenPlacements;
-          const p = kp[hitId];
-          const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -p.y);
-          raycaster.ray.intersectPlane(plane, tmpHit);
-          const tableChildren: Array<{ id: KitchenFurnitureId; dx: number; dz: number; baseY: number }> = [];
-          if (hitId === 'dining_table') {
-            for (const cid of KITCHEN_TABLETOP_IDS) {
-              const cp = kp[cid];
-              if (
-                Math.abs(cp.y - ROOM_BOUNDS.diningTableTopY) < 0.05 &&
-                isPointOverBox(
-                  cp.x,
-                  cp.z,
-                  p,
-                  KITCHEN_FURNITURE_CATALOG.dining_table.halfW,
-                  KITCHEN_FURNITURE_CATALOG.dining_table.halfD,
-                )
-              ) {
-                tableChildren.push({ id: cid, dx: cp.x - p.x, dz: cp.z - p.z, baseY: ROOM_BOUNDS.diningTableTopY });
-              }
+        const roomItems = getActiveItems();
+        const item = roomItems.find((i) => i.uid === hitUid);
+        if (!item) return;
+
+        const meta = DECOR_LIBRARY[item.id];
+        const plane =
+          meta.surface === 'wall'
+            ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -(ROOM_BOUNDS.wallZ + 0.04))
+            : new THREE.Plane(new THREE.Vector3(0, 1, 0), -item.y);
+        raycaster.ray.intersectPlane(plane, tmpHit);
+        const offset = new THREE.Vector3(item.x - tmpHit.x, item.y - tmpHit.y, item.z - tmpHit.z);
+
+        // If dragging any surface item (desk, dining_table, kitchen_set), carry tabletop items atop it!
+        const children: Array<{ uid: string; dx: number; dz: number; baseY: number }> = [];
+        const supportH = SURFACE_SUPPORT_HEIGHTS[item.id];
+        if (supportH) {
+          for (const other of roomItems) {
+            if (other.uid === item.uid) continue;
+            if (
+              DECOR_LIBRARY[other.id].surface === 'tabletop' &&
+              Math.abs(other.y - supportH) < 0.06 &&
+              isPointOverBox(other.x, other.z, item, meta.halfW, meta.halfD)
+            ) {
+              children.push({ uid: other.uid, dx: other.x - item.x, dz: other.z - item.z, baseY: supportH });
             }
           }
-          dragRef.current = {
-            id: hitId,
-            plane,
-            offset: new THREE.Vector3(p.x - tmpHit.x, 0, p.z - tmpHit.z),
-            deskChildren: [],
-            tableChildren,
-          };
-          renderer.domElement.style.cursor = 'grabbing';
-          playSoftClick(stateRef.current.soundEnabled);
-          return;
         }
 
-        if (!isKitchen && !isAnyKitchenFurnitureId(hitId)) {
-          const curPlacements = stateRef.current.placements;
-          const p = curPlacements[hitId];
-          const meta = FURNITURE_CATALOG[hitId];
-          const plane =
-            meta.surface === 'wall'
-              ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -(ROOM_BOUNDS.wallZ + 0.04))
-              : new THREE.Plane(new THREE.Vector3(0, 1, 0), -p.y);
-          raycaster.ray.intersectPlane(plane, tmpHit);
-          const offset = new THREE.Vector3(p.x - tmpHit.x, p.y - tmpHit.y, p.z - tmpHit.z);
-          const deskChildren: Array<{ id: FurnitureId; dx: number; dz: number }> = [];
-          if (hitId === 'desk') {
-            for (const cid of ['lamp', 'pc', 'alarm_clock'] as FurnitureId[]) {
-              const cp = curPlacements[cid];
-              if (Math.abs(cp.y - ROOM_BOUNDS.deskTopY) < 0.05 && isPointOverDesk(cp.x, cp.z, p)) {
-                deskChildren.push({ id: cid, dx: cp.x - p.x, dz: cp.z - p.z });
-              }
-            }
-          }
-          dragRef.current = { id: hitId, plane, offset, deskChildren, tableChildren: [] };
-          renderer.domElement.style.cursor = 'grabbing';
-          playSoftClick(stateRef.current.soundEnabled);
-        }
+        dragRef.current = { targetUid: item.uid, plane, offset, children };
+        renderer.domElement.style.cursor = 'grabbing';
+        playSoftClick(stateRef.current.soundEnabled);
+        return;
+      }
+
+      if (ev.button === 0) {
+        panDrag = {
+          pointerId: ev.pointerId,
+          lastX: ev.clientX,
+          lastY: ev.clientY,
+          active: false,
+          forcePan: false,
+        };
       }
     };
 
     const handlePointerMove = (ev: PointerEvent) => {
+      if (activePointers.has(ev.pointerId)) {
+        activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      }
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        if (pinchPrev.dist > 5) {
+          camViewRef.current.zoom = THREE.MathUtils.clamp(camViewRef.current.zoom * (dist / pinchPrev.dist), 0.55, 2.6);
+          const worldPerPx = getWorldPerPx();
+          camViewRef.current.panX = THREE.MathUtils.clamp(
+            camViewRef.current.panX - (midX - pinchPrev.midX) * worldPerPx,
+            -3.2,
+            3.2,
+          );
+          camViewRef.current.panY = THREE.MathUtils.clamp(
+            camViewRef.current.panY + (midY - pinchPrev.midY) * worldPerPx,
+            -0.85,
+            1.45,
+          );
+          scheduleCamUiSync();
+        }
+        pinchPrev.dist = dist;
+        pinchPrev.midX = midX;
+        pinchPrev.midY = midY;
+        return;
+      }
+
+      if (panDrag && ev.pointerId === panDrag.pointerId) {
+        const dx = ev.clientX - panDrag.lastX;
+        const dy = ev.clientY - panDrag.lastY;
+        if (!panDrag.active && Math.hypot(ev.clientX - downX, ev.clientY - downY) > 5) {
+          panDrag.active = true;
+        }
+        if (panDrag.active) {
+          const worldPerPx = getWorldPerPx();
+          camViewRef.current.panX = THREE.MathUtils.clamp(camViewRef.current.panX - dx * worldPerPx, -3.2, 3.2);
+          camViewRef.current.panY = THREE.MathUtils.clamp(camViewRef.current.panY + dy * worldPerPx, -0.85, 1.45);
+          panDrag.lastX = ev.clientX;
+          panDrag.lastY = ev.clientY;
+          renderer.domElement.style.cursor = 'grabbing';
+          scheduleCamUiSync();
+          return;
+        }
+      }
+
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
-      const isKitchen = stateRef.current.activeRoom === 'kitchen';
+      const room = stateRef.current.activeRoom;
+      const isKitchen = room === 'kitchen';
+      const activeScene = isKitchen ? kitchen : bedroom;
       const drag = dragRef.current;
 
       if (drag && stateRef.current.mode === 'decorate') {
@@ -1231,7 +1993,7 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
         const rawY = tmpHit.y + drag.offset.y;
         const rawZ = tmpHit.z + drag.offset.z;
 
-        if (drag.id === 'window') {
+        if (drag.targetUid === 'window') {
           if (isKitchen) {
             setKitchenWindowX(
               Number(THREE.MathUtils.clamp(rawX, ROOM_BOUNDS.kitchenWindowMinX, ROOM_BOUNDS.kitchenWindowMaxX).toFixed(2)),
@@ -1244,90 +2006,66 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
           return;
         }
 
-        if (isKitchen && isAnyKitchenFurnitureId(drag.id)) {
-          const meta = KITCHEN_FURNITURE_CATALOG[drag.id];
-          const nextX = THREE.MathUtils.clamp(
-            rawX,
-            ROOM_BOUNDS.minX + meta.halfW * 0.72,
-            ROOM_BOUNDS.maxX - meta.halfW * 0.72,
-          );
-          const kid = drag.id;
-          const nextZ =
-            kid === 'kitchen_set'
-              ? -0.94
-              : THREE.MathUtils.clamp(rawZ, ROOM_BOUNDS.minZ + meta.halfD * 0.55, ROOM_BOUNDS.maxZ - meta.halfD * 0.55);
-          setKitchenPlacements((prev) => {
-            const nextY = meta.surface === 'tabletop' ? getKitchenTabletopY(nextX, nextZ, prev) : 0;
-            const updated: Record<KitchenFurnitureId, KitchenFurniturePlacement> = {
-              ...prev,
-              [kid]: { ...prev[kid], x: Number(nextX.toFixed(3)), y: nextY, z: Number(nextZ.toFixed(3)) },
-            };
-            if (kid === 'dining_table' && drag.tableChildren.length > 0) {
-              for (const ch of drag.tableChildren) {
-                updated[ch.id] = {
-                  ...prev[ch.id],
-                  x: Number((nextX + ch.dx).toFixed(3)),
-                  z: Number((nextZ + ch.dz).toFixed(3)),
-                  y: ch.baseY,
-                };
-              }
-            }
-            return updated;
-          });
-          return;
-        }
-
-        if (!isKitchen && !isAnyKitchenFurnitureId(drag.id)) {
-          const meta = FURNITURE_CATALOG[drag.id];
+        const dragUid = drag.targetUid;
+        setActiveRoomItems(room, (prev) => {
+          const dragged = prev.find((i) => i.uid === dragUid);
+          if (!dragged) return prev;
+          const meta = DECOR_LIBRARY[dragged.id];
           const nextX = THREE.MathUtils.clamp(
             rawX,
             ROOM_BOUNDS.minX + meta.halfW * 0.65,
             ROOM_BOUNDS.maxX - meta.halfW * 0.65,
           );
-          setPlacements((prev) => {
-            const cur = prev[drag.id as FurnitureId];
-            if (meta.surface === 'wall') {
+          const childMap = new Map(drag.children.map((c) => [c.uid, c]));
+
+          if (meta.surface === 'wall') {
+            return prev.map((it) =>
+              it.uid === dragUid
+                ? {
+                    ...it,
+                    x: Number(nextX.toFixed(3)),
+                    y: Number(THREE.MathUtils.clamp(rawY, 0.95, 2.75).toFixed(3)),
+                    z: ROOM_BOUNDS.wallZ + 0.04,
+                  }
+                : it,
+            );
+          }
+
+          const nextZ = THREE.MathUtils.clamp(
+            rawZ,
+            ROOM_BOUNDS.minZ + meta.halfD * 0.55,
+            ROOM_BOUNDS.maxZ - meta.halfD * 0.55,
+          );
+          const nextY =
+            meta.surface === 'tabletop' ? getSupportingSurfaceY(nextX, nextZ, prev, dragUid) : 0;
+
+          return prev.map((it) => {
+            if (it.uid === dragUid) {
+              return { ...it, x: Number(nextX.toFixed(3)), y: nextY, z: Number(nextZ.toFixed(3)) };
+            }
+            const ch = childMap.get(it.uid);
+            if (ch) {
               return {
-                ...prev,
-                [drag.id]: {
-                  ...cur,
-                  x: Number(nextX.toFixed(3)),
-                  y: Number(THREE.MathUtils.clamp(rawY, 0.95, 2.75).toFixed(3)),
-                  z: ROOM_BOUNDS.wallZ + 0.04,
-                },
+                ...it,
+                x: Number((nextX + ch.dx).toFixed(3)),
+                z: Number((nextZ + ch.dz).toFixed(3)),
+                y: ch.baseY,
               };
             }
-            const nextZ = THREE.MathUtils.clamp(
-              rawZ,
-              ROOM_BOUNDS.minZ + meta.halfD * 0.65,
-              ROOM_BOUNDS.maxZ - meta.halfD * 0.55,
-            );
-            const nextY =
-              meta.surface === 'tabletop' && isPointOverDesk(nextX, nextZ, prev.desk) ? ROOM_BOUNDS.deskTopY : 0;
-            const updated: Record<FurnitureId, FurniturePlacement> = {
-              ...prev,
-              [drag.id]: { ...cur, x: Number(nextX.toFixed(3)), y: nextY, z: Number(nextZ.toFixed(3)) },
-            };
-            if (drag.id === 'desk' && drag.deskChildren.length > 0) {
-              for (const ch of drag.deskChildren) {
-                updated[ch.id] = {
-                  ...prev[ch.id],
-                  x: Number((nextX + ch.dx).toFixed(3)),
-                  z: Number((nextZ + ch.dz).toFixed(3)),
-                  y: ROOM_BOUNDS.deskTopY,
-                };
-              }
-            }
-            return updated;
+            return it;
           });
-        }
+        });
         return;
       }
 
-      const pickables = isKitchen ? kitchen.pickableHitboxes : bedroom.pickableHitboxes;
-      const hits = raycaster.intersectObjects(pickables, false);
+      if (stateRef.current.panMode) {
+        renderer.domElement.style.cursor = 'grab';
+        return;
+      }
+
+      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(activeScene.windowHitbox), false);
       if (hits.length > 0) {
-        const hid = hits[0].object.userData.furnitureId as AnyFurnitureId | undefined;
+        const hid = hits[0].object.userData.itemUid as string | undefined;
         if (stateRef.current.mode === 'decorate') {
           renderer.domElement.style.cursor = hid === 'window' ? 'ew-resize' : 'grab';
         } else {
@@ -1338,7 +2076,24 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       }
     };
 
+    const handlePointerCancel = (ev: PointerEvent) => {
+      activePointers.delete(ev.pointerId);
+      if (panDrag && ev.pointerId === panDrag.pointerId) panDrag = null;
+      dragRef.current = null;
+      renderer.domElement.style.cursor = stateRef.current.panMode ? 'grab' : 'default';
+    };
+
     const handlePointerUp = (ev: PointerEvent) => {
+      activePointers.delete(ev.pointerId);
+      if (panDrag && ev.pointerId === panDrag.pointerId) {
+        const wasActivePan = panDrag.active || panDrag.forcePan;
+        panDrag = null;
+        renderer.domElement.style.cursor = stateRef.current.panMode ? 'grab' : 'default';
+        if (wasActivePan) {
+          syncCamUi();
+          return;
+        }
+      }
       if (dragRef.current) {
         dragRef.current = null;
         renderer.domElement.style.cursor = 'grab';
@@ -1350,50 +2105,60 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
       const isKitchen = stateRef.current.activeRoom === 'kitchen';
-      const pickables = isKitchen ? kitchen.pickableHitboxes : bedroom.pickableHitboxes;
-      const hits = raycaster.intersectObjects(pickables, false);
+      const activeScene = isKitchen ? kitchen : bedroom;
+      const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(activeScene.windowHitbox), false);
+
       if (hits.length > 0) {
-        const hitId = hits[0].object.userData.furnitureId as AnyFurnitureId | undefined;
-        if (!hitId || hitId === 'window') return;
-        setContextTarget(hitId);
+        const hitUid = hits[0].object.userData.itemUid as string | undefined;
+        const hitId = hits[0].object.userData.itemId as DecorItemId | undefined;
+        if (!hitUid || hitUid === 'window' || !hitId) return;
+        setContextTargetId(hitId);
+        const items = getActiveItems();
+        const clickedItem = items.find((i) => i.uid === hitUid);
 
-        if (isKitchen) {
-          if (hitId === 'kitchen_set') {
-            const hx = hits[0].point.x;
-            const ks = stateRef.current.kitchenPlacements.kitchen_set;
-            const stoveX = getModuleWorldX(ks, stateRef.current.kitchenLayout, 'stove');
-            const sinkX = getModuleWorldX(ks, stateRef.current.kitchenLayout, 'sink');
-            if (Math.abs(hx - stoveX) <= 0.72) startWalkToActivity('cooking');
-            else if (Math.abs(hx - sinkX) <= 0.72) startWalkToActivity('washing_dishes');
-            else swapKitchenStoveSink();
-          } else if (hitId === 'plate') {
-            cyclePlateContent();
-          } else if (hitId === 'fridge') {
-            triggerEmoteAction('waving', t('Opened Fridge', 'Membuka Kulkas'));
-          } else if (hitId === 'water_dispenser') {
-            triggerEmoteAction('waving', t('Getting Water', 'Mengambil Air Minum'));
-          } else if (hitId === 'dining_table' || hitId === 'dining_chair_l') {
-            startWalkToActivity('eating_table', 'dining_chair_l');
-          } else if (hitId === 'dining_chair_r') {
-            startWalkToActivity('eating_table', 'dining_chair_r');
-          }
-          return;
+        if (hitId === 'kitchen_set' && clickedItem) {
+          const hx = hits[0].point.x;
+          const stoveX = getModuleWorldX(clickedItem, stateRef.current.kitchenLayout, 'stove');
+          const sinkX = getModuleWorldX(clickedItem, stateRef.current.kitchenLayout, 'sink');
+          if (Math.abs(hx - stoveX) <= 0.72) startWalkToActivity('cooking', clickedItem.uid);
+          else if (Math.abs(hx - sinkX) <= 0.72) startWalkToActivity('washing_dishes', clickedItem.uid);
+          else swapKitchenStoveSink();
+        } else if (hitId === 'plate') {
+          cyclePlateContent();
+        } else if (hitId === 'fridge') {
+          triggerEmoteAction('waving', langRef.current === 'id' ? 'Membuka Kulkas' : 'Opened Fridge');
+        } else if (hitId === 'water_dispenser') {
+          triggerEmoteAction('waving', langRef.current === 'id' ? 'Mengambil Air Minum' : 'Getting Water');
+        } else if (hitId === 'glass' || hitId === 'pitcher') {
+          triggerEmoteAction('waving', langRef.current === 'id' ? 'Menuang Air Minum' : 'Pouring Water');
+        } else if (hitId === 'dining_chair') {
+          startWalkToActivity('eating_table', hitUid);
+        } else if (hitId === 'dining_table' && clickedItem) {
+          const nearChair = findClosestItem(items, 'dining_chair', clickedItem.x, clickedItem.z, 3.0);
+          startWalkToActivity('eating_table', nearChair?.item.uid);
+        } else if (hitId === 'lamp') {
+          toggleLampOrLight();
+        } else if (hitId === 'painting') {
+          cyclePainting();
+        } else if (hitId === 'chair') {
+          startWalkToActivity('sitting_chair', hitUid);
+        } else if (hitId === 'pc' && clickedItem) {
+          const nearChair = findClosestItem(items, 'chair', clickedItem.x, clickedItem.z, 3.0);
+          startWalkToActivity('using_pc', nearChair?.item.uid);
+        } else if (hitId === 'bed') {
+          startWalkToActivity('sitting_bed', hitUid);
+        } else if (hitId === 'alarm_clock') {
+          applyTimePreset(simRef.current.timeHours >= 19 || simRef.current.timeHours < 6 ? 'morning' : 'night');
+        } else {
+          playSoftClick(stateRef.current.soundEnabled);
         }
-
-        if (hitId === 'lamp') toggleLampOrLight();
-        else if (hitId === 'painting') cyclePainting();
-        else if (hitId === 'chair') startWalkToActivity('sitting_chair', 'chair');
-        else if (hitId === 'pc') startWalkToActivity('using_pc', 'chair');
-        else if (hitId === 'bed') startWalkToActivity('sitting_bed', 'bed');
-        else if (hitId === 'alarm_clock') applyTimePreset(simRef.current.timeHours >= 19 || simRef.current.timeHours < 6 ? 'morning' : 'night');
-        else playSoftClick(stateRef.current.soundEnabled);
         return;
       }
 
-      const fHits = raycaster.intersectObject(isKitchen ? kitchen.floorHitbox : bedroom.floorHitbox, false);
+      const fHits = raycaster.intersectObject(activeScene.floorHitbox, false);
       if (fHits.length > 0) {
         const pt = fHits[0].point;
-        setContextTarget(null);
+        setContextTargetId(null);
         simRef.current.walkTarget = {
           x: THREE.MathUtils.clamp(pt.x, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX),
           z: THREE.MathUtils.clamp(pt.z, -0.78, 1.0),
@@ -1403,9 +2168,12 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       }
     };
 
+    renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
+    renderer.domElement.addEventListener('contextmenu', handleContextMenu);
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
 
     const handleResize = () => {
       const w = Math.max(1, container.clientWidth);
@@ -1442,192 +2210,260 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       frameId = window.setTimeout(poll, 5);
     }
 
+    let prevQuality = stateRef.current.settings.graphicsQuality;
+    let prevShadows = stateRef.current.settings.shadowsEnabled;
+
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
 
+      const gs = stateRef.current.settings;
+      if (gs.graphicsQuality !== prevQuality) {
+        prevQuality = gs.graphicsQuality;
+        const maxPr = gs.graphicsQuality === 'low' ? 1 : gs.graphicsQuality === 'medium' ? 1.5 : 2;
+        renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, maxPr));
+      }
+      if (gs.shadowsEnabled !== prevShadows) {
+        prevShadows = gs.shadowsEnabled;
+        const en = !isSoftwareGl && gs.shadowsEnabled;
+        renderer.shadowMap.enabled = en;
+        sunLight.castShadow = en;
+      }
+      renderer.toneMappingExposure = gs.brightness;
+      if (Math.abs(camera.fov - gs.cameraFov) > 0.1) {
+        camera.fov = gs.cameraFov;
+        camera.updateProjectionMatrix();
+      }
+
       const sim = simRef.current;
       const isKitchen = stateRef.current.activeRoom === 'kitchen';
+      const activeScene = isKitchen ? kitchen : bedroom;
+      const roomItems = getActiveItems();
       bedroom.roomGroup.visible = !isKitchen;
       kitchen.roomGroup.visible = isKitchen;
 
-      sim.elapsed += dt;
-      if (stateRef.current.autoCycleTime || sim.activeAction === 'sleeping_bed') {
-        const rate = sim.activeAction === 'sleeping_bed' ? 1.1 : 0.085;
-        sim.timeHours = (sim.timeHours + dt * rate) % 24;
-      }
+      if (!stateRef.current.menuOpen) {
+        sim.elapsed += dt;
+        if (stateRef.current.autoCycleTime || sim.activeAction === 'sleeping_bed') {
+          const rate = sim.activeAction === 'sleeping_bed' ? 1.1 : 0.085;
+          sim.timeHours = (sim.timeHours + dt * rate) % 24;
+        }
 
-      // Daily meters
-      if (sim.activeAction === 'sleeping_bed') {
-        sim.energy = Math.min(100, sim.energy + dt * 9.5);
-        sim.mood = Math.min(100, sim.mood + dt * 2.2);
-      } else if (sim.activeAction === 'eating_table') {
-        sim.energy = Math.min(100, sim.energy + dt * 7.2);
-        sim.mood = Math.min(100, sim.mood + dt * 3.8);
-      } else if (sim.activeAction === 'cooking') {
-        sim.energy = Math.max(8, sim.energy - dt * 1.1);
-        sim.mood = Math.min(100, sim.mood + dt * 2.8);
-      } else if (sim.activeAction === 'washing_dishes') {
-        sim.energy = Math.max(8, sim.energy - dt * 0.9);
-        sim.mood = Math.min(100, sim.mood + dt * 1.6);
-      } else if (sim.activeAction === 'sitting_bed') {
-        sim.energy = Math.min(100, sim.energy + dt * 2.4);
-        sim.mood = Math.min(100, sim.mood + dt * 1.4);
-      } else if (sim.activeAction === 'using_pc') {
-        sim.energy = Math.max(8, sim.energy - dt * 1.2);
-        sim.mood = Math.min(100, sim.mood + dt * 3.1);
-      } else if (sim.activeAction === 'sitting_chair') {
-        sim.energy = Math.min(100, sim.energy + dt * 1.6);
-      } else if (sim.activeAction === 'dancing' || sim.activeAction === 'waving' || sim.activeAction === 'stretching') {
-        sim.energy = Math.max(8, sim.energy - dt * 1.0);
-        sim.mood = Math.min(100, sim.mood + dt * 3.4);
-      } else if (sim.activeAction === 'exercising') {
-        sim.energy = Math.max(8, sim.energy - dt * 2.3);
-        sim.mood = Math.min(100, sim.mood + dt * 2.8);
-      } else if (sim.activeAction === 'running') {
-        sim.energy = Math.max(8, sim.energy - dt * 1.6);
-        sim.mood = Math.min(100, sim.mood + dt * 0.8);
-      } else if (sim.activeAction === 'walking') {
-        sim.energy = Math.max(8, sim.energy - dt * 0.6);
-      }
+        // Daily meters
+        if (sim.activeAction === 'sleeping_bed') {
+          sim.energy = Math.min(100, sim.energy + dt * 9.5);
+          sim.mood = Math.min(100, sim.mood + dt * 2.2);
+        } else if (sim.activeAction === 'eating_table') {
+          sim.energy = Math.min(100, sim.energy + dt * 7.2);
+          sim.mood = Math.min(100, sim.mood + dt * 3.8);
+        } else if (sim.activeAction === 'cooking') {
+          sim.energy = Math.max(8, sim.energy - dt * 1.1);
+          sim.mood = Math.min(100, sim.mood + dt * 2.8);
+        } else if (sim.activeAction === 'washing_dishes') {
+          sim.energy = Math.max(8, sim.energy - dt * 0.9);
+          sim.mood = Math.min(100, sim.mood + dt * 1.6);
+        } else if (sim.activeAction === 'sitting_bed') {
+          sim.energy = Math.min(100, sim.energy + dt * 2.4);
+          sim.mood = Math.min(100, sim.mood + dt * 1.4);
+        } else if (sim.activeAction === 'using_pc') {
+          sim.energy = Math.max(8, sim.energy - dt * 1.2);
+          sim.mood = Math.min(100, sim.mood + dt * 3.1);
+        } else if (sim.activeAction === 'sitting_chair') {
+          sim.energy = Math.min(100, sim.energy + dt * 1.6);
+        } else if (sim.activeAction === 'dancing' || sim.activeAction === 'waving' || sim.activeAction === 'stretching') {
+          sim.energy = Math.max(8, sim.energy - dt * 1.0);
+          sim.mood = Math.min(100, sim.mood + dt * 3.4);
+        } else if (sim.activeAction === 'exercising') {
+          sim.energy = Math.max(8, sim.energy - dt * 2.3);
+          sim.mood = Math.min(100, sim.mood + dt * 2.8);
+        } else if (sim.activeAction === 'running') {
+          sim.energy = Math.max(8, sim.energy - dt * 1.6);
+          sim.mood = Math.min(100, sim.mood + dt * 0.8);
+        } else if (sim.activeAction === 'walking') {
+          sim.energy = Math.max(8, sim.energy - dt * 0.6);
+        }
 
-      if (sim.charY > 0 || sim.jumpVelY > 0) {
-        sim.charY += sim.jumpVelY * dt;
-        sim.jumpVelY -= 11.5 * dt;
-        if (sim.charY <= 0) {
-          sim.charY = 0;
-          sim.jumpVelY = 0;
-          if (sim.activeAction === 'jumping') {
-            sim.activeAction = 'idle';
-            setActivity('idle');
+        if (sim.charY > 0 || sim.jumpVelY > 0) {
+          sim.charY += sim.jumpVelY * dt;
+          sim.jumpVelY -= 11.5 * dt;
+          if (sim.charY <= 0) {
+            sim.charY = 0;
+            sim.jumpVelY = 0;
+            if (sim.activeAction === 'jumping') {
+              sim.activeAction = 'idle';
+              setActivity('idle');
+            }
           }
         }
-      }
 
-      // Keyboard manual movement
-      const ks = keysRef.current;
-      let moveX = 0;
-      let moveZ = 0;
-      const isRunningKey = Boolean(ks.ShiftLeft || ks.ShiftRight);
-      if (stateRef.current.mode === 'play') {
-        if (ks.KeyA || ks.ArrowLeft) moveX -= 1;
-        if (ks.KeyD || ks.ArrowRight) moveX += 1;
-        if (ks.KeyW || ks.ArrowUp) moveZ -= 1;
-        if (ks.KeyS || ks.ArrowDown) moveZ += 1;
-      }
-
-      if (moveX !== 0 || moveZ !== 0) {
-        const nextMoveAct: CharacterActivity = sim.charY > 0.01 ? 'jumping' : isRunningKey ? 'running' : 'walking';
-        if (sim.activeAction !== nextMoveAct) {
-          stepOutOfSeatedState();
-          setActivity(nextMoveAct);
+        // Keyboard + Virtual Joystick manual movement
+        const ks = keysRef.current;
+        const joy = joystickRef.current;
+        let moveX = 0;
+        let moveZ = 0;
+        const isRunningKey = Boolean(ks.ShiftLeft || ks.ShiftRight);
+        if (stateRef.current.mode === 'play') {
+          if (ks.KeyA || ks.ArrowLeft) moveX -= 1;
+          if (ks.KeyD || ks.ArrowRight) moveX += 1;
+          if (ks.KeyW || ks.ArrowUp) moveZ -= 1;
+          if (ks.KeyS || ks.ArrowDown) moveZ += 1;
+          if (joy.magnitude > 0.01) {
+            moveX += joy.x;
+            moveZ += joy.y;
+          }
         }
-        sim.walkTarget = null;
-        sim.activeAction = nextMoveAct;
-        const len = Math.hypot(moveX, moveZ);
-        const speed = isRunningKey ? 2.95 : 1.72;
-        sim.charX = THREE.MathUtils.clamp(sim.charX + (moveX / len) * speed * dt, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
-        sim.charZ = THREE.MathUtils.clamp(sim.charZ + (moveZ / len) * speed * dt, -0.78, 1.0);
-        const targetYaw = Math.atan2(moveX, moveZ);
-        let diff = targetYaw - sim.charYaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        sim.charYaw += diff * Math.min(1, dt * 12);
-      } else if (sim.walkTarget) {
-        const dx = sim.walkTarget.x - sim.charX;
-        const dz = sim.walkTarget.z - sim.charZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 0.08) {
-          const then = sim.walkTarget.then;
+
+        const rawLen = Math.hypot(moveX, moveZ);
+        const clampedMag = Math.min(1, rawLen);
+        const isCrouchedState = sim.activeAction === 'crouching' || sim.activeAction === 'crouch_walking';
+        const isRunningJoy = joy.magnitude >= 0.78;
+        const wantsRun = isRunningKey || isRunningJoy;
+
+        if (clampedMag > 0.02) {
+          const nextMoveAct: CharacterActivity =
+            sim.charY > 0.01
+              ? 'jumping'
+              : isCrouchedState
+                ? 'crouch_walking'
+                : wantsRun
+                  ? 'running'
+                  : 'walking';
+          if (sim.activeAction !== nextMoveAct) {
+            stepOutOfSeatedState();
+            setActivity(nextMoveAct);
+          }
           sim.walkTarget = null;
-          if (then) {
-            sim.activeAction = then.act;
-            setActivity(then.act);
-          } else {
-            sim.activeAction = 'idle';
-            setActivity('idle');
-          }
-        } else {
-          sim.activeAction = 'walking';
-          const speed = 1.85;
-          sim.charX += (dx / dist) * Math.min(dist, speed * dt);
-          sim.charZ += (dz / dist) * Math.min(dist, speed * dt);
-          const targetYaw = Math.atan2(dx, dz);
+          sim.activeAction = nextMoveAct;
+          const speed =
+            (isCrouchedState ? 0.96 : wantsRun ? 2.95 : 1.72) *
+            Math.max(0.45, clampedMag) *
+            gs.walkSpeedMult;
+          sim.charX = THREE.MathUtils.clamp(sim.charX + (moveX / rawLen) * speed * dt, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
+          sim.charZ = THREE.MathUtils.clamp(sim.charZ + (moveZ / rawLen) * speed * dt, -0.78, 1.0);
+          const targetYaw = Math.atan2(moveX, moveZ);
           let diff = targetYaw - sim.charYaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          sim.charYaw += diff * Math.min(1, dt * 11);
+          sim.charYaw += diff * Math.min(1, dt * 12);
+        } else if (sim.walkTarget) {
+          const dx = sim.walkTarget.x - sim.charX;
+          const dz = sim.walkTarget.z - sim.charZ;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.08) {
+            const then = sim.walkTarget.then;
+            sim.walkTarget = null;
+            if (then) {
+              sim.activeAction = then.act;
+              if (then.targetUid) sim.activeSitUid = then.targetUid;
+              setActivity(then.act);
+            } else {
+              sim.activeAction = 'idle';
+              setActivity('idle');
+            }
+          } else {
+            sim.activeAction = 'walking';
+            const speed = 1.85 * gs.walkSpeedMult;
+            sim.charX += (dx / dist) * Math.min(dist, speed * dt);
+            sim.charZ += (dz / dist) * Math.min(dist, speed * dt);
+            const targetYaw = Math.atan2(dx, dz);
+            let diff = targetYaw - sim.charYaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            sim.charYaw += diff * Math.min(1, dt * 11);
+          }
+        } else if (sim.activeAction === 'crouch_walking') {
+          sim.activeAction = 'crouching';
+          setActivity('crouching');
+        } else if (sim.activeAction === 'walking' || sim.activeAction === 'running') {
+          sim.activeAction = 'idle';
+          setActivity('idle');
         }
-      } else if (sim.activeAction === 'walking' || sim.activeAction === 'running') {
-        sim.activeAction = 'idle';
-        setActivity('idle');
-      }
 
-      // Proximity detection for [E] prompt
-      let bestNear: string | null = null;
-      let bestDist = 1.32;
-      if (!isKitchen) {
-        const bp = stateRef.current.placements;
-        for (const id of ['bed', 'chair', 'pc', 'lamp', 'painting', 'alarm_clock', 'plant', 'wardrobe'] as FurnitureId[]) {
-          const p = bp[id];
-          const d = Math.hypot(p.x - sim.charX, p.z - sim.charZ);
+        // Unified proximity detection across ALL items placed in the active room!
+        let bestNear: { uid: string; id: DecorItemId; subZone?: 'stove' | 'sink' } | null = null;
+        let bestDist = 1.38;
+        const heldUid = sim.carriedItem?.room === stateRef.current.activeRoom ? sim.carriedItem.uid : null;
+
+        for (const item of roomItems) {
+          if (item.uid === heldUid) continue;
+          if (item.id === 'kitchen_set') {
+            const stX = getModuleWorldX(item, stateRef.current.kitchenLayout, 'stove');
+            const skX = getModuleWorldX(item, stateRef.current.kitchenLayout, 'sink');
+            const dStove = Math.hypot(stX - sim.charX, item.z + 0.55 - sim.charZ);
+            if (dStove < bestDist) {
+              bestDist = dStove;
+              bestNear = { uid: item.uid, id: 'kitchen_set', subZone: 'stove' };
+            }
+            const dSink = Math.hypot(skX - sim.charX, item.z + 0.55 - sim.charZ);
+            if (dSink < bestDist) {
+              bestDist = dSink;
+              bestNear = { uid: item.uid, id: 'kitchen_set', subZone: 'sink' };
+            }
+            continue;
+          }
+          if (item.id === 'desk' || item.id === 'wall_clock') continue;
+          const d = Math.hypot(item.x - sim.charX, item.z - sim.charZ);
           if (d < bestDist) {
             bestDist = d;
-            bestNear = id;
+            bestNear = { uid: item.uid, id: item.id };
           }
         }
-      } else {
-        const kp = stateRef.current.kitchenPlacements;
-        const stX = getModuleWorldX(kp.kitchen_set, stateRef.current.kitchenLayout, 'stove');
-        const skX = getModuleWorldX(kp.kitchen_set, stateRef.current.kitchenLayout, 'sink');
-        const candidates: Array<[string, number, number]> = [
-          ['stove', stX, kp.kitchen_set.z + 0.55],
-          ['sink', skX, kp.kitchen_set.z + 0.55],
-          ['plate', kp.plate.x, kp.plate.z],
-          ['fridge', kp.fridge.x, kp.fridge.z],
-          ['water_dispenser', kp.water_dispenser.x, kp.water_dispenser.z],
-          ['dining_chair_l', kp.dining_chair_l.x, kp.dining_chair_l.z],
-          ['dining_chair_r', kp.dining_chair_r.x, kp.dining_chair_r.z],
-          ['dining_table', kp.dining_table.x, kp.dining_table.z],
-        ];
-        for (const [k, cx, cz] of candidates) {
-          const d = Math.hypot(cx - sim.charX, cz - sim.charZ);
-          if (d < bestDist) {
-            bestDist = d;
-            bestNear = k;
+
+        let bestPick: { uid: string; id: DecorItemId } | null = null;
+        if (!sim.carriedItem) {
+          const foundPick = findClosestItem(roomItems, PICKABLE_DECOR_IDS, sim.charX, sim.charZ, 1.52);
+          if (foundPick) {
+            bestPick = { uid: foundPick.item.uid, id: foundPick.item.id };
           }
         }
-      }
-      if (bestNear !== sim.nearbyItem) {
-        sim.nearbyItem = bestNear;
-        setNearbyItem(bestNear);
+
+        if (
+          bestNear?.uid !== sim.nearbyItem?.uid ||
+          bestNear?.subZone !== sim.nearbyItem?.subZone
+        ) {
+          sim.nearbyItem = bestNear;
+          setNearbyItem(bestNear);
+        }
+        if (bestPick?.uid !== sim.nearbyPickable?.uid) {
+          sim.nearbyPickable = bestPick;
+          setNearbyPickable(bestPick);
+        }
+
+        // Edge-of-room portal trigger when character walks half out left or right doorway
+        const nextPortal: 'left' | 'right' | null =
+          stateRef.current.mode === 'play' && gs.edgePortalEnabled
+            ? sim.charX <= -ROOM_BOUNDS.edgePortalTriggerX
+              ? 'left'
+              : sim.charX >= ROOM_BOUNDS.edgePortalTriggerX
+                ? 'right'
+                : null
+            : null;
+        if (nextPortal !== sim.edgePortalSide) {
+          sim.edgePortalSide = nextPortal;
+          setEdgePortalSide(nextPortal);
+        }
       }
 
-      // Edge-of-room portal trigger when character walks half out left or right doorway!
-      const nextPortal: 'left' | 'right' | null =
-        stateRef.current.mode === 'play'
-          ? sim.charX <= -ROOM_BOUNDS.edgePortalTriggerX
-            ? 'left'
-            : sim.charX >= ROOM_BOUNDS.edgePortalTriggerX
-              ? 'right'
-              : null
-          : null;
-      if (nextPortal !== sim.edgePortalSide) {
-        sim.edgePortalSide = nextPortal;
-        setEdgePortalSide(nextPortal);
-      }
-
-      // Character animation pose mapping
+      // Character animation & furniture seating/use pose mapping (room-agnostic!)
       const act = sim.activeAction;
+      const isCarryingNow = Boolean(sim.carriedItem);
       let targetEyeOpen = true;
+      const activeSitItem = sim.activeSitUid ? roomItems.find((i) => i.uid === sim.activeSitUid) : undefined;
+      const activeBed = (activeSitItem?.id === 'bed' ? activeSitItem : undefined) ?? roomItems.find((i) => i.id === 'bed');
+      const activeChair = (activeSitItem?.id === 'chair' ? activeSitItem : undefined) ?? roomItems.find((i) => i.id === 'chair');
+      const activeDiningChair =
+        (activeSitItem?.id === 'dining_chair' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'dining_chair');
+      const activeKitchenSet =
+        (activeSitItem?.id === 'kitchen_set' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'kitchen_set');
 
-      if (!isKitchen && act === 'sleeping_bed') {
-        const bed = stateRef.current.placements.bed;
-        const posXZ = localToWorldXZ(bed, -0.06, 0.0);
+      if (act === 'sleeping_bed' && activeBed) {
+        const posXZ = localToWorldXZ(activeBed, -0.06, 0.0);
         charAnchor.position.set(posXZ.x, ROOM_BOUNDS.bedMattressTopY + 0.115, posXZ.z);
-        charAnchor.rotation.set(0, bed.rotY + Math.PI / 2, 0);
+        charAnchor.rotation.set(0, activeBed.rotY + Math.PI / 2, 0);
         rig.root.position.set(0, 0, 0.83);
         rig.root.rotation.set(-Math.PI / 2, 0, 0);
         updateRigAnimation(rig, 'pose_side_neutral', sim.elapsed, dt, 12);
@@ -1637,19 +2473,17 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
         rig.leftLowerArm.rotation.x = -0.35;
         rig.rightLowerArm.rotation.x = -0.35;
         targetEyeOpen = false;
-      } else if (!isKitchen && act === 'sitting_bed') {
-        const bed = stateRef.current.placements.bed;
-        const posXZ = localToWorldXZ(bed, 0.08, 0.56);
+      } else if (act === 'sitting_bed' && activeBed) {
+        const posXZ = localToWorldXZ(activeBed, 0.08, 0.56);
         charAnchor.position.set(posXZ.x, 0.02, posXZ.z);
-        charAnchor.rotation.set(0, bed.rotY, 0);
+        charAnchor.rotation.set(0, activeBed.rotY, 0);
         rig.root.position.set(0, 0, 0);
         rig.root.rotation.set(0, 0, 0);
         updateRigAnimation(rig, 'pose_relaxed_sit', sim.elapsed, dt, 11);
-      } else if (!isKitchen && (act === 'sitting_chair' || act === 'using_pc')) {
-        const ch = stateRef.current.placements.chair;
-        const posXZ = localToWorldXZ(ch, 0, 0.05);
+      } else if ((act === 'sitting_chair' || act === 'using_pc') && activeChair) {
+        const posXZ = localToWorldXZ(activeChair, 0, 0.05);
         charAnchor.position.set(posXZ.x, 0, posXZ.z);
-        charAnchor.rotation.set(0, ch.rotY, 0);
+        charAnchor.rotation.set(0, activeChair.rotY, 0);
         rig.root.position.set(0, 0, 0);
         rig.root.rotation.set(0, 0, 0);
         updateRigAnimation(rig, 'sitting', sim.elapsed, dt, 11);
@@ -1661,11 +2495,10 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
           rig.rightLowerArm.rotation.set(-0.78 - osc * 0.06, 0, 0);
           rig.head.rotation.x = 0.22;
         }
-      } else if (isKitchen && act === 'eating_table') {
-        const ch = stateRef.current.kitchenPlacements[sim.diningChairUsed];
-        const posXZ = localToWorldXZ(ch, 0, 0.04);
+      } else if (act === 'eating_table' && activeDiningChair) {
+        const posXZ = localToWorldXZ(activeDiningChair, 0, 0.04);
         charAnchor.position.set(posXZ.x, 0, posXZ.z);
-        charAnchor.rotation.set(0, ch.rotY, 0);
+        charAnchor.rotation.set(0, activeDiningChair.rotY, 0);
         rig.root.position.set(0, 0, 0);
         rig.root.rotation.set(0, 0, 0);
         updateRigAnimation(rig, 'sitting', sim.elapsed, dt, 11);
@@ -1675,12 +2508,15 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
         rig.leftUpperArm.rotation.set(-0.48, 0.14, 0.16);
         rig.leftLowerArm.rotation.set(-0.65, 0, 0);
         rig.head.rotation.x = 0.18 + bite * 0.08;
-      } else if (isKitchen && (act === 'cooking' || act === 'washing_dishes')) {
-        const ks = stateRef.current.kitchenPlacements.kitchen_set;
-        const targetX = getModuleWorldX(ks, stateRef.current.kitchenLayout, act === 'cooking' ? 'stove' : 'sink');
+      } else if ((act === 'cooking' || act === 'washing_dishes') && activeKitchenSet) {
+        const targetX = getModuleWorldX(
+          activeKitchenSet,
+          stateRef.current.kitchenLayout,
+          act === 'cooking' ? 'stove' : 'sink',
+        );
         sim.charX = THREE.MathUtils.damp(sim.charX, targetX, 8, dt);
-        charAnchor.position.set(sim.charX, 0, ks.z + 0.68);
-        charAnchor.rotation.set(0, Math.PI, 0); // face back wall counter
+        charAnchor.position.set(sim.charX, 0, activeKitchenSet.z + 0.68);
+        charAnchor.rotation.set(0, Math.PI, 0);
         rig.root.position.set(0, 0, 0);
         rig.root.rotation.set(0, 0, 0);
         updateRigAnimation(rig, 'idle', sim.elapsed, dt, 11);
@@ -1700,18 +2536,48 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
             ? 'running'
             : act === 'walking'
               ? 'walking'
-              : act === 'jumping'
-                ? 'jumping'
-                : act === 'waving'
-                  ? 'waving'
-                  : act === 'dancing'
-                    ? 'dancing'
-                    : act === 'stretching'
-                      ? 'pose_cheerful'
-                      : act === 'exercising'
-                        ? 'kungfu_combo'
-                        : 'idle';
-        updateRigAnimation(rig, rigAnim, sim.elapsed * 1.15, dt, 11);
+              : act === 'crouching'
+                ? 'crouching'
+                : act === 'crouch_walking'
+                  ? 'crouch_walking'
+                  : act === 'sitting_floor'
+                    ? 'sitting_floor'
+                    : act === 'jumping'
+                      ? 'jumping'
+                      : act === 'waving'
+                        ? 'waving'
+                        : act === 'dancing'
+                          ? 'dancing'
+                          : act === 'stretching'
+                            ? 'pose_cheerful'
+                            : act === 'exercising'
+                              ? 'kungfu_combo'
+                              : 'idle';
+        updateRigAnimation(rig, rigAnim, sim.elapsed * 1.15, dt, 11, undefined, 0, null, isCarryingNow);
+      }
+
+      // Sync carried object in front of doll's hands
+      const ci = sim.carriedItem;
+      if (ci) {
+        const carriedScene = ci.room === 'kitchen' ? kitchen : bedroom;
+        const carriedGrp = carriedScene.itemManager.getGroup(ci.uid);
+        if (carriedGrp) {
+          const isTallPlant = ci.id === 'plant' || ci.id === 'kitchen_plant';
+          const forwardDist = isTallPlant ? 0.34 : 0.30;
+          const itemOffsetY = isTallPlant ? -0.14 : ci.id === 'lamp' ? -0.05 : 0.0;
+          const baseCarryY =
+            act === 'crouching' || act === 'crouch_walking'
+              ? 0.56
+              : act === 'sitting_floor'
+                ? 0.44
+                : 0.88;
+          carriedGrp.position.set(
+            charAnchor.position.x + Math.sin(charAnchor.rotation.y) * forwardDist,
+            Math.max(0.04, charAnchor.position.y + baseCarryY + itemOffsetY),
+            charAnchor.position.z + Math.cos(charAnchor.rotation.y) * forwardDist,
+          );
+          carriedGrp.rotation.set(0, charAnchor.rotation.y, 0);
+        }
       }
 
       let blinkScaleY = 1.0;
@@ -1725,11 +2591,10 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       });
       updateWindSkirts(rig, sim.elapsed);
 
-      // Sleep Z particles (Bedroom only)
-      const bed = stateRef.current.placements.bed;
-      const headXZ = localToWorldXZ(bed, -0.68, 0.0);
-      sleepZs.forEach((spr, idx) => {
-        if (!isKitchen && act === 'sleeping_bed') {
+      // Sleep Z particles over whichever bed the character is sleeping on in EITHER room
+      if (act === 'sleeping_bed' && activeBed) {
+        const headXZ = localToWorldXZ(activeBed, -0.68, 0.0);
+        sleepZs.forEach((spr, idx) => {
           spr.visible = true;
           const phase = (sim.elapsed * 0.55 + idx * 0.33) % 1;
           spr.position.set(
@@ -1740,12 +2605,12 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
           const sc = 0.14 + phase * 0.14;
           spr.scale.set(sc, sc, 1);
           spr.material.opacity = Math.sin(phase * Math.PI) * 0.9;
-        } else {
+        });
+      } else {
+        sleepZs.forEach((spr) => {
           spr.visible = false;
-        }
-      });
-
-      bedroom.plantFoliage.rotation.z = Math.sin(sim.elapsed * 1.3) * 0.025;
+        });
+      }
 
       // Dynamic Day/Night lighting & camera tracking
       const h = ((sim.timeHours % 24) + 24) % 24;
@@ -1758,27 +2623,35 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
         Math.exp(-Math.pow((h - 6.3) / 1.15, 2)),
       );
 
-      const targetCamX =
+      const cv = camViewRef.current;
+      const baseCamX =
         stateRef.current.mode === 'decorate'
           ? 0
           : THREE.MathUtils.clamp(charAnchor.position.x * 0.44, -1.62, 1.62);
-      const targetCamZ = stateRef.current.mode === 'decorate' ? 6.65 : 5.45;
-      const targetCamY = stateRef.current.mode === 'decorate' ? 2.15 : 1.78;
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 4.5, dt);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 4.5, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 4.5, dt);
-      camera.lookAt(camera.position.x * 0.72, 1.12, -0.35);
-
-      if (isKitchen) {
-        kitchen.setWindowDayNight(h, camera.position.x);
-        kitchen.updateEffects(dt, sim.elapsed, act === 'cooking', act === 'washing_dishes');
-      } else {
-        bedroom.setWindowDayNight(h, camera.position.x);
-        bedroom.updateClocks(h);
-        bedroom.updateScreenGlow(nightFactor, act === 'using_pc', sim.elapsed);
-      }
+      const baseCamZ = stateRef.current.mode === 'decorate' ? 6.65 : 5.45;
+      const baseCamY = stateRef.current.mode === 'decorate' ? 2.15 : 1.78;
+      const targetCamX = baseCamX + cv.panX;
+      const targetCamY = baseCamY + cv.panY;
+      const targetCamZ = THREE.MathUtils.clamp(baseCamZ / cv.zoom, 1.85, 11.2);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 7.5, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 7.5, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 7.5, dt);
+      camera.lookAt(
+        (camera.position.x - cv.panX) * 0.72 + cv.panX,
+        1.12 + (camera.position.y - baseCamY),
+        -0.35,
+      );
 
       const activeLightOn = isKitchen ? stateRef.current.kitchenLightOn : stateRef.current.lampOn;
+      activeScene.setWindowDayNight(h, camera.position.x);
+      activeScene.itemManager.updateClocksAll(h);
+      activeScene.itemManager.updateScreensAll(nightFactor, act === 'using_pc', sim.elapsed);
+      activeScene.itemManager.updateEffectsAll(dt, sim.elapsed, {
+        isCooking: act === 'cooking',
+        isWashing: act === 'washing_dishes',
+        lightOn: activeLightOn,
+      });
+
       sunLight.intensity = THREE.MathUtils.lerp(1.48, 0.24, nightFactor);
       sunLight.color.set(duskPeak > 0.35 ? '#ffa96c' : nightFactor > 0.65 ? '#7a92cc' : '#fff2dc');
       hemiLight.intensity = THREE.MathUtils.lerp(0.86, activeLightOn ? 0.40 : 0.22, nightFactor);
@@ -1788,28 +2661,19 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       scene.background = bgCol;
       if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(bgCol);
 
-      // Selection highlight ring in Arrange mode
-      const selId = stateRef.current.mode === 'decorate' ? stateRef.current.selectedFurniture : null;
-      if (!isKitchen && selId && selId !== 'window' && !isAnyKitchenFurnitureId(selId)) {
-        const sp = stateRef.current.placements[selId];
-        const meta = FURNITURE_CATALOG[selId];
-        bedroom.selectionRing.visible = meta.surface !== 'wall';
-        bedroom.selectionRing.position.set(sp.x, sp.y + 0.016, sp.z);
-        const sc = Math.max(meta.halfW, meta.halfD) * 1.45;
-        bedroom.selectionRing.scale.set(sc, sc, 1);
-      } else {
-        bedroom.selectionRing.visible = false;
-      }
-
-      if (isKitchen && selId && selId !== 'window' && isAnyKitchenFurnitureId(selId)) {
-        const sp = stateRef.current.kitchenPlacements[selId];
-        const meta = KITCHEN_FURNITURE_CATALOG[selId];
-        kitchen.selectionRing.visible = true;
-        kitchen.selectionRing.position.set(sp.x, sp.y + 0.016, sp.z);
-        const sc = Math.max(meta.halfW * 0.85, meta.halfD) * 1.35;
-        kitchen.selectionRing.scale.set(sc, sc, 1);
-      } else {
-        kitchen.selectionRing.visible = false;
+      // Selection highlight ring in Arrange mode for whichever item UID is selected
+      const selUid = stateRef.current.mode === 'decorate' ? stateRef.current.selectedUid : null;
+      const selectedItemObj = selUid && selUid !== 'window' ? roomItems.find((i) => i.uid === selUid) : undefined;
+      bedroom.selectionRing.visible = false;
+      kitchen.selectionRing.visible = false;
+      if (selectedItemObj) {
+        const meta = DECOR_LIBRARY[selectedItemObj.id];
+        if (meta.surface !== 'wall') {
+          activeScene.selectionRing.visible = true;
+          activeScene.selectionRing.position.set(selectedItemObj.x, selectedItemObj.y + 0.016, selectedItemObj.z);
+          const sc = Math.max(meta.halfW * 0.9, meta.halfD) * 1.4;
+          activeScene.selectionRing.scale.set(sc, sc, 1);
+        }
       }
 
       if (now - sim.lastUiSync > 240) {
@@ -1830,16 +2694,21 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      clearTimeout(uiZoomTimer);
       resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('wheel', handleWheel);
+      renderer.domElement.removeEventListener('contextmenu', handleContextMenu);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
       sleepZs.forEach((s) => {
         s.material.map?.dispose();
         s.material.dispose();
       });
       bedroom.dispose();
       kitchen.dispose();
+      decorCtx.dispose();
       mats.dispose();
       disposeGroupGeometries(rig.root);
       envTarget.dispose();
@@ -1847,144 +2716,250 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
     };
   }, [characterConfig]);
 
+  const activeItemsList = activeRoom === 'kitchen' ? kitchenItems : bedroomItems;
+  const selectedItemObj =
+    selectedUid && selectedUid !== 'window' ? activeItemsList.find((i) => i.uid === selectedUid) : undefined;
+  const selectedRotatable = selectedItemObj ? DECOR_LIBRARY[selectedItemObj.id].rotatable : false;
+  const roomHasPlate = activeItemsList.some((i) => i.id === 'plate');
+  const roomHasKitchenSet = activeItemsList.some((i) => i.id === 'kitchen_set');
+  const roomHasBed = activeItemsList.some((i) => i.id === 'bed');
+  const roomHasChair = activeItemsList.some((i) => i.id === 'chair');
+  const roomHasPc = activeItemsList.some((i) => i.id === 'pc');
+  const roomHasDiningChair = activeItemsList.some((i) => i.id === 'dining_chair');
+  const roomHasPainting = activeItemsList.some((i) => i.id === 'painting');
+
   const isNight = timeHours >= 19 || timeHours < 5.5;
   const activeWindowX = activeRoom === 'kitchen' ? kitchenWindowX : bedroomWindowX;
   const activeWinMin = activeRoom === 'kitchen' ? ROOM_BOUNDS.kitchenWindowMinX : ROOM_BOUNDS.bedroomWindowMinX;
   const activeWinMax = activeRoom === 'kitchen' ? ROOM_BOUNDS.kitchenWindowMaxX : ROOM_BOUNDS.bedroomWindowMaxX;
-  const selectedRotatable =
-    selectedFurniture && selectedFurniture !== 'window'
-      ? activeRoom === 'kitchen' && isAnyKitchenFurnitureId(selectedFurniture)
-        ? KITCHEN_FURNITURE_CATALOG[selectedFurniture].rotatable
-        : !isAnyKitchenFurnitureId(selectedFurniture)
-          ? FURNITURE_CATALOG[selectedFurniture].rotatable
-          : false
-      : false;
+
+  const filteredCatalog = DECOR_ORDER.filter(
+    (id) => libraryFilter === 'all' || DECOR_LIBRARY[id].category === libraryFilter,
+  );
 
   const getContextPromptText = () => {
-    if (activeRoom === 'bedroom') {
-      if (activity === 'sitting_bed') return t('Sleep on Bed', 'Tidur di Kasur');
-      if (activity === 'sleeping_bed') return t('Wake Up', 'Bangun dari Kasur');
-      if (activity === 'sitting_chair') return t('Use Laptop', 'Pakai Laptop');
-      if (activity === 'using_pc') return t('Stand Up', 'Berdiri');
-      if (nearbyItem === 'bed') return t('Sit on Bed Edge', 'Duduk di Tepi Kasur');
-      if (nearbyItem === 'chair') return t('Sit on Chair', 'Duduk di Kursi');
-      if (nearbyItem === 'pc') return t('Use Laptop', 'Pakai Laptop');
-      if (nearbyItem === 'lamp') return lampOn ? t('Turn Off Lamp', 'Matikan Lampu') : t('Turn On Lamp', 'Nyalakan Lampu');
-      if (nearbyItem === 'painting') return t('Swap Painting', 'Ganti Lukisan');
-      if (nearbyItem === 'alarm_clock') return t('Toggle Day / Night', 'Ganti Siang / Malam');
-      if (nearbyItem === 'plant') return t('Tend Plant', 'Rawat Tanaman');
-      return t('Check Wardrobe', 'Lihat Lemari');
-    }
+    if (activity === 'sitting_bed') return t('Sleep on Bed', 'Tidur di Kasur');
+    if (activity === 'sleeping_bed') return t('Wake Up', 'Bangun dari Kasur');
+    if (activity === 'sitting_chair') return t('Use Laptop', 'Pakai Laptop');
+    if (activity === 'using_pc' || activity === 'eating_table') return t('Stand Up', 'Berdiri');
     if (activity === 'cooking') return t('Stop Cooking', 'Selesai Masak');
     if (activity === 'washing_dishes') return t('Stop Washing', 'Selesai Cuci');
-    if (activity === 'eating_table') return t('Stand Up', 'Bangun');
-    if (nearbyItem === 'stove') return t('Cook at Stove', 'Masak di Kompor');
-    if (nearbyItem === 'sink') return t('Wash Dishes', 'Cuci Piring');
-    if (nearbyItem === 'plate') {
+
+    if (nearbyItem?.id === 'kitchen_set') {
+      return nearbyItem.subZone === 'sink' ? t('Wash Dishes', 'Cuci Piring') : t('Cook at Stove', 'Masak di Kompor');
+    }
+    if (nearbyItem?.id === 'plate') {
       return plateContent === 'empty'
         ? t('Fill Plate with Meal', 'Isi Piring: Makanan')
         : plateContent === 'food'
           ? t('Fill Plate with Fruits', 'Isi Piring: Buah')
           : t('Empty Plate', 'Kosongkan Piring');
     }
-    if (nearbyItem === 'fridge') return t('Open Fridge', 'Buka Kulkas');
-    if (nearbyItem === 'water_dispenser') return t('Get Drinking Water', 'Ambil Air Minum');
-    return t('Sit & Eat', 'Duduk & Makan');
+    if (nearbyItem?.id === 'fridge') return t('Open Fridge', 'Buka Kulkas');
+    if (nearbyItem?.id === 'water_dispenser') return t('Get Drinking Water', 'Ambil Air Minum');
+    if (nearbyItem?.id === 'glass' || nearbyItem?.id === 'pitcher') return t('Pour Water', 'Tuang Air');
+    if (nearbyItem?.id === 'dining_chair' || nearbyItem?.id === 'dining_table') return t('Sit & Eat', 'Duduk & Makan');
+    if (nearbyItem?.id === 'bed') return t('Sit on Bed Edge', 'Duduk di Tepi Kasur');
+    if (nearbyItem?.id === 'chair') return t('Sit on Chair', 'Duduk di Kursi');
+    if (nearbyItem?.id === 'pc') return t('Use Laptop', 'Pakai Laptop');
+    if (nearbyItem?.id === 'lamp') return lampOn ? t('Turn Off Lamp', 'Matikan Lampu') : t('Turn On Lamp', 'Nyalakan Lampu');
+    if (nearbyItem?.id === 'painting') return t('Swap Painting', 'Ganti Lukisan');
+    if (nearbyItem?.id === 'alarm_clock') return t('Toggle Day / Night', 'Ganti Siang / Malam');
+    if (nearbyItem?.id === 'plant' || nearbyItem?.id === 'kitchen_plant') return t('Tend Plant', 'Rawat Tanaman');
+    if (nearbyItem?.id === 'wardrobe') return t('Check Wardrobe', 'Lihat Lemari');
+    return t('Interact', 'Interaksi');
   };
 
   return (
-    <div className="relative flex-1 w-full h-full overflow-hidden bg-[#161923] select-none">
-      <div ref={mountRef} className="w-full h-full" />
+    <div
+      ref={gameRootRef}
+      tabIndex={0}
+      className={
+        pseudoFullscreen
+          ? 'fixed inset-0 z-50 w-screen h-screen overflow-hidden bg-[#161923] select-none outline-none'
+          : 'relative flex-1 w-full h-full overflow-hidden bg-[#161923] select-none outline-none'
+      }
+    >
+      <div ref={mountRef} className="w-full h-full touch-none" />
 
-      {/* Top-Left Minimal Status HUD */}
-      <div className="absolute top-4 left-4 z-10 flex items-center gap-3.5 px-3.5 py-2 rounded-xl bg-[#1a1d28]/92 border border-white/12 text-white shadow-lg">
-        <div className="flex items-center gap-2 pr-3 border-r border-white/12">
-          {isNight ? <Moon className="w-4 h-4 text-[#b7c7ff]" /> : <Sun className="w-4 h-4 text-[#ffd27a]" />}
-          <div>
-            <div className="text-[15px] font-bold font-mono-tabular leading-none">{formatClock(timeHours)}</div>
-            <div className="text-[10px] text-[#aeb6cb] mt-0.5 leading-none">{getTimeLabel(timeHours, lang === 'id')}</div>
+      {/* Top-Left Minimal Status HUD + Fullscreen Pause Menu Trigger */}
+      <div className={`absolute ${isFullscreen ? 'top-2.5' : 'top-11'} left-2.5 z-10 flex items-center gap-1.5`}>
+        {isFullscreen && (
+          <button
+            type="button"
+            onClick={() => onSetMenuOpen(true)}
+            className="px-2 py-1 rounded-lg bg-[#141722]/40 hover:bg-[#141722]/60 border border-white/16 text-white text-[10px] font-semibold flex items-center gap-1 shadow-sm transition-colors"
+          >
+            <Pause className="w-3 h-3" />
+            <span>{t('Menu (Pause)', 'Menu')}</span>
+          </button>
+        )}
+
+        {settings.showStatusHud && (
+          <div className="flex items-center gap-2 px-2 py-1 rounded-lg bg-[#141722]/32 border border-white/14 text-white shadow-sm">
+            <div className="flex items-center gap-1.5 pr-2 border-r border-white/14">
+              {isNight ? <Moon className="w-3 h-3 text-[#b7c7ff]" /> : <Sun className="w-3 h-3 text-[#ffd27a]" />}
+              <div className="leading-none">
+                <div className="text-[11px] font-bold font-mono-tabular leading-none">{formatClock(timeHours)}</div>
+                <div className="text-[8.5px] text-white/75 mt-0.5 leading-none">{getTimeLabel(timeHours, lang === 'id')}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-[9px]">
+              <div className="w-14">
+                <div className="flex justify-between text-white/80 mb-0.5 leading-none">
+                  <span>{t('Energy', 'Energi')}</span>
+                  <span className="font-mono-tabular">{Math.round(energy)}%</span>
+                </div>
+                <div className="h-1 w-full rounded-full bg-white/18 overflow-hidden">
+                  <div className="h-full rounded-full bg-[#6ec89c]" style={{ width: `${Math.round(energy)}%` }} />
+                </div>
+              </div>
+              <div className="w-14">
+                <div className="flex justify-between text-white/80 mb-0.5 leading-none">
+                  <span>{t('Mood', 'Suasana')}</span>
+                  <span className="font-mono-tabular">{Math.round(mood)}%</span>
+                </div>
+                <div className="h-1 w-full rounded-full bg-white/18 overflow-hidden">
+                  <div className="h-full rounded-full bg-[#f4be6c]" style={{ width: `${Math.round(mood)}%` }} />
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-3 text-[11px]">
-          <div className="w-20">
-            <div className="flex justify-between text-[#c6cce0] mb-0.5">
-              <span>{t('Energy', 'Energi')}</span>
-              <span className="font-mono-tabular">{Math.round(energy)}%</span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-white/12 overflow-hidden">
-              <div className="h-full rounded-full bg-[#6ec89c]" style={{ width: `${Math.round(energy)}%` }} />
-            </div>
-          </div>
-          <div className="w-20">
-            <div className="flex justify-between text-[#c6cce0] mb-0.5">
-              <span>{t('Mood', 'Suasana')}</span>
-              <span className="font-mono-tabular">{Math.round(mood)}%</span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-white/12 overflow-hidden">
-              <div className="h-full rounded-full bg-[#f4be6c]" style={{ width: `${Math.round(mood)}%` }} />
-            </div>
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* Top-Right Compact Controls (No character-editing buttons in game mode!) */}
-      <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-        <div className="hidden xl:flex items-center p-1 rounded-xl bg-[#1a1d28]/92 border border-white/12 shadow-lg">
-          <button type="button" onClick={() => applyTimePreset('morning')} className={`p-1.5 rounded-lg ${timeHours >= 5 && timeHours < 10 ? 'bg-white/18 text-white' : 'text-[#b5bdd3] hover:text-white'}`} title={t('Morning', 'Pagi')}>
-            <Sunrise className="w-3.5 h-3.5" />
+      {/* Top-Right Compact Controls (Time, Zoom/Pan, Arrange, Fullscreen) */}
+      <div className={`absolute ${isFullscreen ? 'top-2.5' : 'top-11'} right-2.5 z-10 flex items-center gap-1`}>
+        <div className="hidden xl:flex items-center p-0.5 rounded-lg bg-[#141722]/32 border border-white/14 shadow-sm">
+          <button type="button" onClick={() => applyTimePreset('morning')} className={`p-1 rounded-md ${timeHours >= 5 && timeHours < 10 ? 'bg-white/22 text-white' : 'text-white/75 hover:text-white'}`} title={t('Morning', 'Pagi')}>
+            <Sunrise className="w-3 h-3" />
           </button>
-          <button type="button" onClick={() => applyTimePreset('day')} className={`p-1.5 rounded-lg ${timeHours >= 10 && timeHours < 15.5 ? 'bg-white/18 text-white' : 'text-[#b5bdd3] hover:text-white'}`} title={t('Day', 'Siang')}>
-            <Sun className="w-3.5 h-3.5" />
+          <button type="button" onClick={() => applyTimePreset('day')} className={`p-1 rounded-md ${timeHours >= 10 && timeHours < 15.5 ? 'bg-white/22 text-white' : 'text-white/75 hover:text-white'}`} title={t('Day', 'Siang')}>
+            <Sun className="w-3 h-3" />
           </button>
-          <button type="button" onClick={() => applyTimePreset('sunset')} className={`p-1.5 rounded-lg ${timeHours >= 15.5 && timeHours < 19 ? 'bg-white/18 text-white' : 'text-[#b5bdd3] hover:text-white'}`} title={t('Sunset', 'Sore')}>
-            <Sunset className="w-3.5 h-3.5" />
+          <button type="button" onClick={() => applyTimePreset('sunset')} className={`p-1 rounded-md ${timeHours >= 15.5 && timeHours < 19 ? 'bg-white/22 text-white' : 'text-white/75 hover:text-white'}`} title={t('Sunset', 'Sore')}>
+            <Sunset className="w-3 h-3" />
           </button>
-          <button type="button" onClick={() => applyTimePreset('night')} className={`p-1.5 rounded-lg ${isNight ? 'bg-white/18 text-white' : 'text-[#b5bdd3] hover:text-white'}`} title={t('Night', 'Malam')}>
-            <Moon className="w-3.5 h-3.5" />
+          <button type="button" onClick={() => applyTimePreset('night')} className={`p-1 rounded-md ${isNight ? 'bg-white/22 text-white' : 'text-white/75 hover:text-white'}`} title={t('Night', 'Malam')}>
+            <Moon className="w-3 h-3" />
           </button>
-          <div className="w-px h-4 bg-white/12 mx-1" />
-          <button type="button" onClick={() => setAutoCycleTime((v) => !v)} className="p-1.5 rounded-lg text-[#c8cfe2] hover:bg-white/12">
-            {autoCycleTime ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+          <div className="w-px h-3 bg-white/14 mx-0.5" />
+          <button type="button" onClick={() => setAutoCycleTime((v) => !v)} className="p-1 rounded-md text-white/80 hover:bg-white/14">
+            {autoCycleTime ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
           </button>
-          <button type="button" onClick={() => setSoundEnabled((v) => !v)} className="p-1.5 rounded-lg text-[#c8cfe2] hover:bg-white/12">
-            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          <button type="button" onClick={() => setSoundEnabled((v) => !v)} className="p-1 rounded-md text-white/80 hover:bg-white/14">
+            {soundEnabled ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
           </button>
+        </div>
+
+        {/* Camera Zoom In/Out, Pan Mode & Reset */}
+        <div className="flex items-center p-0.5 rounded-lg bg-[#141722]/32 border border-white/14 shadow-sm">
+          <button
+            type="button"
+            onClick={() => {
+              setPanMode((p) => !p);
+              playSoftClick(soundEnabled);
+            }}
+            className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors ${
+              panMode ? 'bg-[#f4be6c]/85 text-[#1c1d26]' : 'text-white/85 hover:bg-white/14'
+            }`}
+            title={t('Pan View Mode (or drag canvas / right-drag)', 'Mode Geser Layar (atau seret layar)')}
+          >
+            <Hand className="w-3 h-3" />
+            <span className="hidden sm:inline">{t('Pan', 'Geser')}</span>
+          </button>
+          <div className="w-px h-3 bg-white/14 mx-0.5" />
+          <button
+            type="button"
+            onClick={() => zoomCameraBy(1 / 1.18)}
+            className="p-1 rounded-md text-white/80 hover:bg-white/14 hover:text-white"
+            title={t('Zoom Out (-)', 'Perkecil / Zoom Out (-)')}
+          >
+            <ZoomOut className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={resetCameraView}
+            className="px-1 py-0.5 rounded text-[9.5px] font-mono-tabular text-white/90 hover:bg-white/14"
+            title={t('Reset Zoom & Pan (0)', 'Reset Zoom & Geser (0)')}
+          >
+            {zoomPct}%
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomCameraBy(1.18)}
+            className="p-1 rounded-md text-white/80 hover:bg-white/14 hover:text-white"
+            title={t('Zoom In (+)', 'Perbesar / Zoom In (+)')}
+          >
+            <ZoomIn className="w-3 h-3" />
+          </button>
+          {isCamAdjusted && (
+            <button
+              type="button"
+              onClick={resetCameraView}
+              className="p-1 rounded-md text-[#f4be6c] hover:bg-white/14"
+              title={t('Center Camera (0)', 'Kembalikan Kamera (0)')}
+            >
+              <LocateFixed className="w-3 h-3" />
+            </button>
+          )}
         </div>
 
         <button
           type="button"
           onClick={() => {
-            setMode((m) => (m === 'play' ? 'decorate' : 'play'));
-            setContextTarget(null);
+            if (mode === 'play') {
+              putDownCarriedItem(true);
+              setMode('decorate');
+            } else {
+              setMode('play');
+              setShowLibraryPicker(false);
+            }
+            setContextTargetId(null);
             playSoftClick(soundEnabled);
+            focusGameViewport();
           }}
-          className={`px-3 py-2 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 border shadow-lg transition-colors whitespace-nowrap shrink-0 ${
+          className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 border shadow-sm transition-colors whitespace-nowrap shrink-0 ${
             mode === 'decorate'
-              ? 'bg-[#f59e0b] text-[#1c1d26] border-[#f59e0b]'
-              : 'bg-[#1a1d28]/92 text-white border-white/12 hover:bg-[#272b3b]'
+              ? 'bg-[#f59e0b]/85 text-[#1c1d26] border-[#f59e0b]/80'
+              : 'bg-[#141722]/32 text-white border-white/14 hover:bg-[#141722]/52'
           }`}
         >
-          <Move className="w-3.5 h-3.5" />
+          <Move className="w-3 h-3" />
           {mode === 'decorate' ? t('Done', 'Selesai') : t('Arrange', 'Atur Ruang')}
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          className={`p-1.5 rounded-lg border shadow-sm transition-colors shrink-0 ${
+            isFullscreen
+              ? 'bg-[#f4be6c]/85 text-[#1c1d26] border-[#f4be6c]/80'
+              : 'bg-[#141722]/32 text-white border-white/14 hover:bg-[#141722]/52'
+          }`}
+          title={isFullscreen ? t('Exit Fullscreen', 'Keluar Layar Penuh') : t('Fullscreen Mode', 'Mode Layar Penuh')}
+          aria-label={isFullscreen ? t('Exit Fullscreen', 'Keluar Layar Penuh') : t('Fullscreen Mode', 'Mode Layar Penuh')}
+        >
+          {isFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
         </button>
       </div>
 
       {/* Edge-of-Room Portal Dropdown when character walks half out left/right edge */}
       {mode === 'play' && edgePortalSide && (
         <div
-          className={`absolute top-1/2 -translate-y-1/2 z-20 w-56 rounded-xl bg-[#1a1d28]/96 border border-[#f4be6c]/60 shadow-2xl p-3 text-white ${
-            edgePortalSide === 'left' ? 'left-4' : 'right-4'
+          className={`absolute top-1/2 -translate-y-1/2 z-20 w-44 rounded-lg bg-[#141722]/52 border border-[#f4be6c]/55 shadow-md p-2 text-white ${
+            edgePortalSide === 'left' ? 'left-2.5' : 'right-2.5'
           }`}
         >
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#f4be6c] mb-2">
-            <DoorOpen className="w-4 h-4" />
-            {t('Move to Another Arena', 'Pindah ke Arena Lain')}
+          <div className="flex items-center gap-1 text-[10px] font-semibold text-[#f4be6c] mb-1.5">
+            <DoorOpen className="w-3.5 h-3.5" />
+            {t('Move to Another Arena', 'Pindah Arena')}
           </div>
           <select
             value={edgeTargetRoom}
             onChange={(e) => setEdgeTargetRoom(e.target.value as RoomId)}
             aria-label={t('Select next room', 'Pilih kamar tujuan')}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-[#262a3a] border border-white/15 text-white text-[12px] font-medium mb-2 focus:outline-none focus:border-[#f4be6c]"
+            className="w-full px-2 py-1 rounded-md bg-[#141722]/60 border border-white/15 text-white text-[10.5px] font-medium mb-1.5 focus:outline-none focus:border-[#f4be6c]"
           >
             {ROOM_LIST.filter((r) => r.id !== activeRoom).map((r) => (
               <option key={r.id} value={r.id}>
@@ -1995,7 +2970,7 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
           <button
             type="button"
             onClick={() => switchRoom(edgeTargetRoom, edgePortalSide === 'left' ? 'right' : 'left')}
-            className="w-full py-1.5 rounded-lg bg-[#f4be6c] text-[#1c1d26] text-[12px] font-bold hover:bg-[#f7cd8b] transition-colors"
+            className="w-full py-1 rounded-md bg-[#f4be6c]/85 text-[#1c1d26] text-[10.5px] font-bold hover:bg-[#f7cd8b] transition-colors"
           >
             {t('Enter Arena', 'Masuk Arena')}
           </button>
@@ -2004,21 +2979,92 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
 
       {/* Transient Toast */}
       {statusNote && (
-        <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-lg bg-[#1a1d28]/95 border border-white/12 text-white text-[12px] font-medium shadow-md">
+        <div className={`pointer-events-none absolute ${isFullscreen ? 'top-12' : 'top-20'} left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-md bg-[#141722]/48 border border-white/14 text-white text-[10px] font-medium shadow-sm`}>
           {statusNote}
         </div>
       )}
 
+      {/* Unified 1-Library Decoration Catalog Picker in Arrange mode */}
+      {mode === 'decorate' && showLibraryPicker && (
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 w-[min(94vw,520px)] rounded-xl bg-[#141722]/58 border border-white/18 shadow-lg p-2.5 text-white">
+          <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-white/12">
+            <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#f4be6c]">
+              <Library className="w-3.5 h-3.5" />
+              <span>{t('Shared Decoration Library (All Rooms)', 'Katalog Dekorasi Gabungan (Bebas Semua Ruang)')}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowLibraryPicker(false)}
+              className="p-0.5 rounded text-white/70 hover:text-white hover:bg-white/10"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 mb-2">
+            {(
+              [
+                { id: 'all', labelId: 'Semua (19)', labelEn: 'All (19)' },
+                { id: 'bedroom', labelId: 'Kamar Tidur', labelEn: 'Bedroom' },
+                { id: 'kitchen', labelId: 'Dapur', labelEn: 'Kitchen' },
+                { id: 'decor', labelId: 'Dekor & Meja', labelEn: 'Decor & Tabletop' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setLibraryFilter(tab.id)}
+                className={`px-2 py-0.5 rounded-md text-[9.5px] font-semibold transition-colors ${
+                  libraryFilter === tab.id
+                    ? 'bg-[#f4be6c]/85 text-[#1c1d26]'
+                    : 'bg-white/10 text-white/80 hover:bg-white/18'
+                }`}
+              >
+                {lang === 'id' ? tab.labelId : tab.labelEn}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+            {filteredCatalog.map((id) => {
+              const meta = DECOR_LIBRARY[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => addItemToRoom(id)}
+                  className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg bg-white/10 hover:bg-[#6ec89c]/28 border border-white/10 hover:border-[#6ec89c]/55 text-left transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold text-white truncate">
+                      {lang === 'id' ? meta.labelId : meta.labelEn}
+                    </div>
+                    <div className="text-[8px] text-white/60 uppercase tracking-wide">
+                      {meta.surface === 'wall'
+                        ? t('Wall', 'Dinding')
+                        : meta.surface === 'tabletop'
+                          ? t('Tabletop', 'Atas Meja')
+                          : t('Floor', 'Lantai')}
+                    </div>
+                  </div>
+                  <Plus className="w-3 h-3 text-[#6ec89c] shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Window Slider Helper when in Decorate mode & Window is selected */}
-      {mode === 'decorate' && selectedFurniture === 'window' && (
-        <div className="absolute bottom-[98px] left-1/2 -translate-x-1/2 z-10 flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#1a1d28]/96 border border-white/14 shadow-lg text-white text-[11px]">
-          <span className="font-semibold text-[#f4be6c]">{t('Window Position', 'Posisi Jendela')}</span>
+      {mode === 'decorate' && !showLibraryPicker && selectedUid === 'window' && (
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141722]/38 border border-white/14 shadow-sm text-white text-[10px]">
+          <span className="font-semibold text-[#f4be6c]">{t('Window', 'Jendela')}</span>
           <button
             type="button"
             onClick={() => nudgeCurrentWindow(-0.22)}
-            className="p-1 rounded bg-white/12 hover:bg-white/22"
+            className="p-0.5 rounded bg-white/14 hover:bg-white/24"
           >
-            <ChevronLeft className="w-3.5 h-3.5" />
+            <ChevronLeft className="w-3 h-3" />
           </button>
           <input
             type="range"
@@ -2031,68 +3077,232 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
               if (activeRoom === 'kitchen') setKitchenWindowX(val);
               else setBedroomWindowX(val);
             }}
-            className="w-36 accent-[#f4be6c]"
+            className="w-28 accent-[#f4be6c]"
           />
           <button
             type="button"
             onClick={() => nudgeCurrentWindow(0.22)}
-            className="p-1 rounded bg-white/12 hover:bg-white/22"
+            className="p-0.5 rounded bg-white/14 hover:bg-white/24"
           >
-            <ChevronRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-3 h-3" />
           </button>
         </div>
       )}
 
-      {/* Contextual Proximity [E] Prompt */}
-      {mode === 'play' &&
-        (nearbyItem ||
-          activity === 'sitting_bed' ||
-          activity === 'sleeping_bed' ||
-          activity === 'sitting_chair' ||
-          activity === 'using_pc' ||
-          activity === 'cooking' ||
-          activity === 'washing_dishes' ||
-          activity === 'eating_table') && (
-          <button
-            type="button"
-            onClick={handleContextInteract}
-            className="absolute bottom-[98px] left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1a1d28]/94 border border-white/14 shadow-lg text-white text-[11px] hover:bg-[#25293a]"
-          >
-            <span className="px-1.5 py-0.5 rounded bg-[#f4be6c] text-[#1c1d26] font-mono font-bold text-[10px]">E</span>
-            <span className="font-medium">{getContextPromptText()}</span>
-          </button>
-        )}
+      {/* Contextual Proximity [E] & Carried Item Badge */}
+      {mode === 'play' && !menuOpen && (carriedItem || nearbyItem || activity === 'sitting_bed' || activity === 'sleeping_bed' || activity === 'sitting_chair' || activity === 'using_pc' || activity === 'cooking' || activity === 'washing_dishes' || activity === 'eating_table') && (
+        <div className="absolute bottom-[126px] lg:bottom-14 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5">
+          {carriedItem && (
+            <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#272236]/48 border border-[#f4be6c]/50 shadow-sm text-white text-[10px]">
+              <PackageOpen className="w-3 h-3 text-[#f4be6c]" />
+              <span className="font-semibold text-[#ffe191]">{getDecorLabel(carriedItem.id)}</span>
+            </div>
+          )}
+          {(nearbyItem ||
+            activity === 'sitting_bed' ||
+            activity === 'sleeping_bed' ||
+            activity === 'sitting_chair' ||
+            activity === 'using_pc' ||
+            activity === 'cooking' ||
+            activity === 'washing_dishes' ||
+            activity === 'eating_table') && (
+            <button
+              type="button"
+              onClick={handleContextInteract}
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#141722]/38 border border-white/14 shadow-sm text-white text-[10px] hover:bg-[#141722]/58"
+            >
+              <span className="px-1 py-0.5 rounded bg-[#f4be6c]/85 text-[#1c1d26] font-mono font-bold text-[9px] leading-none">E</span>
+              <span className="font-medium">{getContextPromptText()}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Virtual Joystick (Bottom-Left) + Standard Action Pad (Bottom-Right) in Play Mode */}
+      {mode === 'play' && !menuOpen && (
+        <>
+          <div className="absolute bottom-2.5 left-2.5 z-10">
+            <VirtualJoystick
+              onChange={(vec) => {
+                joystickRef.current = vec;
+              }}
+              label={t('Move', 'Gerak')}
+              runLabel={t('Run', 'Lari')}
+            />
+          </div>
+
+          <div className="absolute bottom-2.5 right-2.5 z-10 w-[166px] sm:w-[184px] rounded-xl bg-[#141722]/34 border border-white/14 shadow-sm p-1.5 text-white flex flex-col gap-1">
+            {/* Primary Posture & Carry Row: Duduk/Berdiri, Jongkok, Pick Up, Put */}
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={handleSitOrStand}
+                className={`px-1.5 py-1 rounded-lg text-[9.5px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                  activity === 'sitting_chair' ||
+                  activity === 'sitting_bed' ||
+                  activity === 'sleeping_bed' ||
+                  activity === 'using_pc' ||
+                  activity === 'eating_table' ||
+                  activity === 'sitting_floor' ||
+                  activity === 'crouching' ||
+                  activity === 'crouch_walking'
+                    ? 'bg-[#f4be6c]/80 text-[#1c1d26] hover:bg-[#f7cd8b]/90'
+                    : 'bg-white/12 text-white hover:bg-white/22'
+                }`}
+                title={t('Sit / Stand (F)', 'Duduk / Berdiri (F)')}
+              >
+                <Armchair className="w-3 h-3 shrink-0" />
+                <span className="truncate">
+                  {activity === 'sitting_chair' ||
+                  activity === 'sitting_bed' ||
+                  activity === 'sleeping_bed' ||
+                  activity === 'using_pc' ||
+                  activity === 'eating_table' ||
+                  activity === 'sitting_floor' ||
+                  activity === 'crouching' ||
+                  activity === 'crouch_walking'
+                    ? t('Stand', 'Berdiri')
+                    : t('Sit', 'Duduk')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleCrouch}
+                className={`px-1.5 py-1 rounded-lg text-[9.5px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                  activity === 'crouching' || activity === 'crouch_walking'
+                    ? 'bg-[#69b8f5]/80 text-[#141724]'
+                    : 'bg-white/12 text-white hover:bg-white/22'
+                }`}
+                title={t('Crouch (C)', 'Jongkok (C)')}
+              >
+                <UserRound className="w-3 h-3 shrink-0" />
+                <span className="truncate">{t('Crouch', 'Jongkok')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePickUp}
+                disabled={Boolean(carriedItem)}
+                className={`px-1.5 py-1 rounded-lg text-[9.5px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                  carriedItem
+                    ? 'bg-white/6 text-white/35 cursor-not-allowed'
+                    : nearbyPickable
+                      ? 'bg-[#6ec89c]/80 text-[#141724] hover:bg-[#82d7ad]/90'
+                      : 'bg-white/12 text-white hover:bg-white/22'
+                }`}
+                title={
+                  nearbyPickable
+                    ? `${t('Pick Up', 'Ambil')} (${getDecorLabel(nearbyPickable.id)}) [G]`
+                    : t('Pick Up nearby item (G)', 'Ambil barang terdekat (G)')
+                }
+              >
+                <PackageOpen className="w-3 h-3 shrink-0" />
+                <span className="truncate">
+                  {nearbyPickable ? getDecorLabel(nearbyPickable.id) : t('Pick Up', 'Pick Up')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePutDown}
+                disabled={!carriedItem}
+                className={`px-1.5 py-1 rounded-lg text-[9.5px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                  carriedItem
+                    ? 'bg-[#f4be6c]/80 text-[#1c1d26] hover:bg-[#f7cd8b]/90'
+                    : 'bg-white/6 text-white/35 cursor-not-allowed'
+                }`}
+                title={t('Put down held item (G)', 'Letakkan barang (G)')}
+              >
+                <ArrowDownToLine className="w-3 h-3 shrink-0" />
+                <span className="truncate">{t('Put', 'Put')}</span>
+              </button>
+            </div>
+
+            {/* Secondary Standard Movement & Emote Row */}
+            <div className="grid grid-cols-4 gap-0.5 pt-1 border-t border-white/10">
+              <button
+                type="button"
+                onClick={triggerJump}
+                className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
+                  activity === 'jumping' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                }`}
+                title={t('Jump (Space)', 'Lompat (Spasi)')}
+              >
+                <ChevronUp className="w-3 h-3" />
+                <span>{t('Jump', 'Lompat')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerEmoteAction('waving', t('Waving', 'Melambai'))}
+                className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
+                  activity === 'waving' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                }`}
+                title={t('Wave (1)', 'Lambai (1)')}
+              >
+                <Hand className="w-3 h-3" />
+                <span>{t('Wave', 'Lambai')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerEmoteAction('dancing', t('Dancing', 'Menari'))}
+                className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
+                  activity === 'dancing' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                }`}
+                title={t('Dance (2)', 'Menari (2)')}
+              >
+                <Music className="w-3 h-3" />
+                <span>{t('Dance', 'Menari')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerEmoteAction('stretching', t('Stretching', 'Peregangan'))}
+                className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
+                  activity === 'stretching' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                }`}
+                title={t('Stretch (3)', 'Regang (3)')}
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>{t('Stretch', 'Regang')}</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Keyboard Controls Card (K) */}
       {showKeyGuide && (
-        <div className="absolute top-20 left-4 z-20 w-72 rounded-xl bg-[#1a1d28]/96 border border-white/14 shadow-xl p-3.5 text-white text-[11px]">
-          <div className="flex items-center justify-between mb-2.5 pb-1.5 border-b border-white/12">
-            <span className="font-semibold flex items-center gap-1.5">
-              <Keyboard className="w-3.5 h-3.5 text-[#f4be6c]" />
+        <div className={`absolute ${isFullscreen ? 'top-12' : 'top-20'} left-2.5 z-20 w-60 rounded-lg bg-[#141722]/52 border border-white/14 shadow-md p-2.5 text-white text-[10px]`}>
+          <div className="flex items-center justify-between mb-1.5 pb-1 border-b border-white/12">
+            <span className="font-semibold flex items-center gap-1">
+              <Keyboard className="w-3 h-3 text-[#f4be6c]" />
               {t('Keyboard Controls', 'Kontrol Keyboard')}
             </span>
-            <button type="button" onClick={() => setShowKeyGuide(false)} className="p-0.5 text-[#aeb6cb] hover:text-white">
-              <X className="w-3.5 h-3.5" />
+            <button type="button" onClick={() => setShowKeyGuide(false)} className="p-0.5 text-white/70 hover:text-white">
+              <X className="w-3 h-3" />
             </button>
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {[
               ['Tab', t('Switch Bedroom / Kitchen', 'Ganti Kamar / Dapur')],
               ['WASD / Panah', t('Walk around', 'Jalan keliling')],
               ['Shift + Gerak', t('Run faster', 'Berlari lebih cepat')],
-              ['Space', t('Jump', 'Melompat')],
+              ['Space · C', t('Jump / Crouch', 'Melompat / Jongkok')],
+              ['G', t('Pick Up / Put item', 'Ambil / Letakkan barang')],
               ['E', t('Interact nearby', 'Interaksi barang terdekat')],
-              ['F / Esc', t('Stand up / Stop', 'Bangun / Berhenti')],
+              ['F / Esc', t('Sit / Stand up', 'Duduk / Berdiri')],
               ['1 · 2 · 3 · 4', t('Wave / Dance / Cheer / Sport', 'Lambai / Menari / Ceria / Olahraga')],
               ['5 · 6 · 7', activeRoom === 'kitchen' ? t('Cook / Wash / Eat', 'Masak / Cuci / Makan') : t('Chair / Bed edge / Sleep', 'Kursi / Tepi kasur / Tidur')],
-              ['X', t('Swap Stove ↔ Sink (Kitchen)', 'Tukar Kompor ↔ Cuci Piring')],
+              ['X', t('Swap Stove ↔ Sink', 'Tukar Kompor ↔ Cuci Piring')],
               ['[ · ]', t('Slide Window Left / Right', 'Geser Jendela Kiri / Kanan')],
               ['L · T', t('Light / Day-Night', 'Lampu / Siang-Malam')],
-              ['B · R', t('Arrange / Rotate 90°', 'Atur ruang / Putar 90°')],
+              ['B · R · Del', t('Arrange / Rotate / Delete', 'Atur ruang / Putar / Hapus')],
+              ['Scroll · + / -', t('Zoom In / Out', 'Perbesar / Perkecil tampilan')],
+              ['Seret · 0', t('Pan view / Reset camera', 'Geser tampilan / Reset kamera')],
             ].map(([k, desc]) => (
               <div key={k} className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] text-[#f4be6c] bg-white/8 px-1.5 py-0.5 rounded shrink-0">{k}</span>
-                <span className="text-[#c9d0e3] text-right truncate">{desc}</span>
+                <span className="font-mono text-[9px] text-[#f4be6c] bg-white/10 px-1 py-0.5 rounded shrink-0">{k}</span>
+                <span className="text-white/85 text-right truncate">{desc}</span>
               </div>
             ))}
           </div>
@@ -2100,228 +3310,253 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
       )}
 
       {/* Collapsible Bottom Dock */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 max-w-[95vw] flex flex-col items-center">
+      <div
+        className={`absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center ${
+          mode === 'play' ? 'hidden lg:flex max-w-[calc(100vw-22rem)]' : 'max-w-[95vw]'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setDockOpen((v) => !v)}
-          className="mb-1 px-3 py-0.5 rounded-t-lg bg-[#1a1d28]/92 border border-b-0 border-white/12 text-[#c8cfe2] text-[10px] font-medium flex items-center gap-1 hover:text-white"
+          className="mb-0.5 px-2 py-0.5 rounded-t-md bg-[#141722]/32 border border-b-0 border-white/14 text-white/85 text-[9px] font-medium flex items-center gap-0.5 hover:text-white leading-none"
         >
-          {dockOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
-          {dockOpen ? t('Hide Controls', 'Sembunyikan') : t('Show Controls', 'Kontrol')}
+          {dockOpen ? <ChevronDown className="w-2.5 h-2.5" /> : <ChevronUp className="w-2.5 h-2.5" />}
+          {dockOpen ? t('Hide', 'Tutup') : t('Controls', 'Kontrol')}
         </button>
 
         {dockOpen && (
-          <div className="px-3 py-2 rounded-xl bg-[#1a1d28]/94 border border-white/12 shadow-xl flex items-center gap-1.5 overflow-x-auto max-w-[95vw]">
+          <div className="px-1.5 py-0.5 rounded-lg bg-[#141722]/32 border border-white/14 shadow-sm flex items-center gap-0.5 overflow-x-auto max-w-full">
             {mode === 'play' ? (
               <>
-                {activeRoom === 'bedroom' ? (
+                {roomHasChair && (
+                  <button type="button" onClick={() => startWalkToActivity('sitting_chair')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_chair' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Armchair className="w-3 h-3" />
+                    {t('Chair', 'Kursi')}
+                  </button>
+                )}
+                {roomHasPc && roomHasChair && (
+                  <button type="button" onClick={() => startWalkToActivity('using_pc')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'using_pc' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Laptop className="w-3 h-3" />
+                    Laptop
+                  </button>
+                )}
+                {roomHasBed && (
                   <>
-                    <button type="button" onClick={() => startWalkToActivity('sitting_chair', 'chair')} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_chair' ? 'bg-[#f5f7fb] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                      <Armchair className="w-3.5 h-3.5" />
-                      {t('Chair', 'Kursi')}
+                    <button type="button" onClick={() => startWalkToActivity('sitting_bed')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_bed' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                      <BedDouble className="w-3 h-3" />
+                      {t('Bed', 'Kasur')}
                     </button>
-                    <button type="button" onClick={() => startWalkToActivity('using_pc', 'chair')} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'using_pc' ? 'bg-[#f5f7fb] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                      <Laptop className="w-3.5 h-3.5" />
-                      Laptop
-                    </button>
-                    <button type="button" onClick={() => startWalkToActivity('sitting_bed', 'bed')} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_bed' ? 'bg-[#f5f7fb] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                      <BedDouble className="w-3.5 h-3.5" />
-                      {t('Bed Edge', 'Tepi Kasur')}
-                    </button>
-                    <button type="button" onClick={() => startWalkToActivity('sleeping_bed', 'bed')} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sleeping_bed' ? 'bg-[#7c9cf5] text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                      <Moon className="w-3.5 h-3.5" />
+                    <button type="button" onClick={() => startWalkToActivity('sleeping_bed')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sleeping_bed' ? 'bg-[#7c9cf5]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                      <Moon className="w-3 h-3" />
                       {t('Sleep', 'Tidur')}
                     </button>
                   </>
-                ) : (
+                )}
+                {roomHasKitchenSet && (
                   <>
-                    <button type="button" onClick={() => startWalkToActivity('cooking')} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'cooking' ? 'bg-[#f59e0b] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                      <Flame className="w-3.5 h-3.5" />
+                    <button type="button" onClick={() => startWalkToActivity('cooking')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'cooking' ? 'bg-[#f59e0b]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                      <Flame className="w-3 h-3" />
                       {t('Cook', 'Masak')}
                     </button>
-                    <button type="button" onClick={() => startWalkToActivity('washing_dishes')} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'washing_dishes' ? 'bg-[#69b8f5] text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                      <Droplets className="w-3.5 h-3.5" />
-                      {t('Wash', 'Cuci Piring')}
-                    </button>
-                    <button type="button" onClick={() => startWalkToActivity('eating_table', 'dining_chair_l')} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'eating_table' ? 'bg-[#6ec89c] text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                      <Utensils className="w-3.5 h-3.5" />
-                      {t('Eat', 'Makan')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={cyclePlateContent}
-                      className="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-white/12 text-[#dce2f5] hover:bg-white/20 flex items-center gap-1 whitespace-nowrap shrink-0"
-                      title={t('Fill Plate (Empty / Meal / Fruit)', 'Isi Piring (Kosong / Makanan / Buah)')}
-                    >
-                      {t('Plate:', 'Piring:')}{' '}
-                      {plateContent === 'empty'
-                        ? t('Empty', 'Kosong')
-                        : plateContent === 'food'
-                          ? t('Meal', 'Makan')
-                          : t('Fruit', 'Buah')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={swapKitchenStoveSink}
-                      className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-white/12 text-[#ffe191] hover:bg-white/20 flex items-center gap-1 whitespace-nowrap shrink-0"
-                      title={t('Swap Stove & Sink (X)', 'Tukar Kompor & Cuci Piring (X)')}
-                    >
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
-                      {t('Swap', 'Tukar')}
+                    <button type="button" onClick={() => startWalkToActivity('washing_dishes')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'washing_dishes' ? 'bg-[#69b8f5]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                      <Droplets className="w-3 h-3" />
+                      {t('Wash', 'Cuci')}
                     </button>
                   </>
                 )}
+                {roomHasDiningChair && (
+                  <button type="button" onClick={() => startWalkToActivity('eating_table')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'eating_table' ? 'bg-[#6ec89c]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Utensils className="w-3 h-3" />
+                    {t('Eat', 'Makan')}
+                  </button>
+                )}
+                {roomHasPlate && (
+                  <button
+                    type="button"
+                    onClick={cyclePlateContent}
+                    className="px-1.5 py-1 rounded text-[9.5px] font-medium bg-white/10 text-[#dce2f5] hover:bg-white/20 flex items-center gap-1 whitespace-nowrap shrink-0"
+                    title={t('Fill Plate (Empty / Meal / Fruit)', 'Isi Piring (Kosong / Makanan / Buah)')}
+                  >
+                    {t('Plate:', 'Piring:')}{' '}
+                    {plateContent === 'empty'
+                      ? t('Empty', 'Kosong')
+                      : plateContent === 'food'
+                        ? t('Meal', 'Makan')
+                        : t('Fruit', 'Buah')}
+                  </button>
+                )}
+                {roomHasKitchenSet && (
+                  <button
+                    type="button"
+                    onClick={swapKitchenStoveSink}
+                    className="px-1.5 py-1 rounded text-[9.5px] font-semibold bg-white/10 text-[#ffe191] hover:bg-white/20 flex items-center gap-1 whitespace-nowrap shrink-0"
+                    title={t('Swap Stove & Sink (X)', 'Tukar Kompor & Cuci Piring (X)')}
+                  >
+                    <ArrowLeftRight className="w-3 h-3" />
+                    {t('Swap', 'Tukar')}
+                  </button>
+                )}
 
-                <div className="w-px h-5 bg-white/14 mx-0.5 shrink-0" />
+                <div className="w-px h-3.5 bg-white/14 mx-0.5 shrink-0" />
 
-                <button type="button" onClick={() => triggerEmoteAction('waving', t('Waving', 'Melambai'))} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'waving' ? 'bg-[#f5f7fb] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                  <Hand className="w-3.5 h-3.5" />
+                <button type="button" onClick={() => triggerEmoteAction('waving', t('Waving', 'Melambai'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'waving' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                  <Hand className="w-3 h-3" />
                   {t('Wave', 'Lambai')}
                 </button>
-                <button type="button" onClick={() => triggerEmoteAction('dancing', t('Dancing', 'Menari'))} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'dancing' ? 'bg-[#f5f7fb] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                  <Music className="w-3.5 h-3.5" />
+                <button type="button" onClick={() => triggerEmoteAction('dancing', t('Dancing', 'Menari'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'dancing' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                  <Music className="w-3 h-3" />
                   {t('Dance', 'Menari')}
                 </button>
-                <button type="button" onClick={() => triggerEmoteAction('exercising', t('Exercise', 'Olahraga'))} className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'exercising' ? 'bg-[#f5f7fb] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
-                  <Dumbbell className="w-3.5 h-3.5" />
+                <button type="button" onClick={() => triggerEmoteAction('exercising', t('Exercise', 'Olahraga'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'exercising' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                  <Dumbbell className="w-3 h-3" />
                   {t('Sport', 'Olahraga')}
                 </button>
 
                 {activity !== 'idle' && activity !== 'walking' && activity !== 'running' && (
-                  <button type="button" onClick={() => startWalkToActivity('idle')} className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[#f4be6c] text-[#1c1d26] hover:bg-[#f7cd8b] whitespace-nowrap shrink-0">
+                  <button type="button" onClick={() => startWalkToActivity('idle')} className="px-2 py-1 rounded text-[9.5px] font-semibold bg-[#f4be6c]/90 text-[#1c1d26] hover:bg-[#f7cd8b] whitespace-nowrap shrink-0">
                     {t('Stand', 'Bangun')}
                   </button>
                 )}
 
-                <div className="w-px h-5 bg-white/14 mx-0.5 shrink-0" />
+                <div className="w-px h-3.5 bg-white/14 mx-0.5 shrink-0" />
 
                 <button
                   type="button"
                   onClick={toggleLampOrLight}
-                  className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                  className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${
                     (activeRoom === 'kitchen' ? kitchenLightOn : lampOn) ? 'bg-[#f5d27b]/22 text-[#ffe191]' : 'text-[#d5dbee] hover:bg-white/12'
                   }`}
                 >
-                  {activeRoom === 'kitchen' ? <Lightbulb className="w-3.5 h-3.5" /> : <LampDesk className="w-3.5 h-3.5" />}
+                  {activeRoom === 'kitchen' ? <Lightbulb className="w-3 h-3" /> : <LampDesk className="w-3 h-3" />}
                   {(activeRoom === 'kitchen' ? kitchenLightOn : lampOn) ? t('On', 'Nyala') : t('Off', 'Mati')}
                 </button>
-                {activeRoom === 'bedroom' && (
-                  <button type="button" onClick={cyclePainting} className="p-1.5 rounded-lg text-[#d5dbee] hover:bg-white/12 shrink-0" title={t('Swap Painting (P)', 'Ganti Lukisan (P)')}>
-                    <ImageIcon className="w-3.5 h-3.5" />
+                {roomHasPainting && (
+                  <button type="button" onClick={cyclePainting} className="p-1 rounded text-[#d5dbee] hover:bg-white/12 shrink-0" title={t('Swap Painting (P)', 'Ganti Lukisan (P)')}>
+                    <ImageIcon className="w-3 h-3" />
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setShowKeyGuide((v) => !v)}
-                  className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${showKeyGuide ? 'bg-white/20 text-white' : 'text-[#c4cbe0] hover:bg-white/12'}`}
+                  className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-0.5 whitespace-nowrap shrink-0 ${showKeyGuide ? 'bg-white/20 text-white' : 'text-[#c4cbe0] hover:bg-white/12'}`}
                   title={t('Keyboard Controls (K)', 'Tombol Keyboard (K)')}
                 >
-                  <Keyboard className="w-3.5 h-3.5" />
-                  <span className="font-mono text-[10px]">K</span>
+                  <Keyboard className="w-3 h-3" />
+                  <span className="font-mono text-[9px]">K</span>
                 </button>
               </>
             ) : (
               <>
-                <span className="text-[11px] font-semibold text-[#f5b642] px-1 whitespace-nowrap shrink-0">
-                  {t('Drag:', 'Seret:')}
-                </span>
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedFurniture('window');
+                    setShowLibraryPicker((v) => !v);
                     playSoftClick(soundEnabled);
                   }}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 ${
-                    selectedFurniture === 'window' ? 'bg-[#f59e0b] text-[#1c1d26]' : 'text-[#ffe191] bg-white/8 hover:bg-white/16'
+                  className={`px-2 py-0.5 rounded text-[9.5px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                    showLibraryPicker
+                      ? 'bg-[#6ec89c]/90 text-[#141724]'
+                      : 'bg-[#6ec89c]/25 text-[#9ee8c4] hover:bg-[#6ec89c]/40'
+                  }`}
+                  title={t('Open shared 1-library catalog (Q)', 'Buka katalog dekorasi gabungan (Q)')}
+                >
+                  <Plus className="w-3 h-3" />
+                  {t('Catalog', 'Katalog')}
+                </button>
+
+                <div className="w-px h-3.5 bg-white/14 mx-0.5 shrink-0" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedUid('window');
+                    playSoftClick(soundEnabled);
+                  }}
+                  className={`px-2 py-0.5 rounded text-[9.5px] font-medium whitespace-nowrap shrink-0 ${
+                    selectedUid === 'window' ? 'bg-[#f59e0b]/90 text-[#1c1d26]' : 'text-[#ffe191] bg-white/8 hover:bg-white/16'
                   }`}
                 >
                   {t('Window', 'Jendela')}
                 </button>
 
-                {activeRoom === 'bedroom'
-                  ? FURNITURE_ORDER.map((id) => {
-                      const meta = FURNITURE_CATALOG[id];
-                      const active = selectedFurniture === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedFurniture(id);
-                            playSoftClick(soundEnabled);
-                          }}
-                          className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 ${
-                            active ? 'bg-[#f59e0b] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'
-                          }`}
-                        >
-                          {lang === 'id' ? meta.labelId : meta.labelEn}
-                        </button>
-                      );
-                    })
-                  : KITCHEN_FURNITURE_ORDER.map((id) => {
-                      const meta = KITCHEN_FURNITURE_CATALOG[id];
-                      const active = selectedFurniture === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedFurniture(id);
-                            playSoftClick(soundEnabled);
-                          }}
-                          className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 ${
-                            active ? 'bg-[#f59e0b] text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'
-                          }`}
-                        >
-                          {lang === 'id' ? meta.labelId : meta.labelEn}
-                        </button>
-                      );
-                    })}
-
-                <div className="w-px h-5 bg-white/14 mx-1 shrink-0" />
-
-                {activeRoom === 'kitchen' && (
-                  <>
+                {activeItemsList.map((item, idx) => {
+                  const meta = DECOR_LIBRARY[item.id];
+                  const active = selectedUid === item.uid;
+                  const dupCount = activeItemsList.slice(0, idx).filter((o) => o.id === item.id).length;
+                  const label = lang === 'id' ? meta.labelId : meta.labelEn;
+                  return (
                     <button
+                      key={item.uid}
                       type="button"
-                      onClick={cyclePlateContent}
-                      className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-white/12 text-white hover:bg-white/22 whitespace-nowrap shrink-0"
+                      onClick={() => {
+                        setSelectedUid(item.uid);
+                        playSoftClick(soundEnabled);
+                      }}
+                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-medium whitespace-nowrap shrink-0 ${
+                        active ? 'bg-[#f59e0b]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'
+                      }`}
                     >
-                      {t('Plate:', 'Piring:')}{' '}
-                      {plateContent === 'empty'
-                        ? t('Empty', 'Kosong')
-                        : plateContent === 'food'
-                          ? t('Meal', 'Makan')
-                          : t('Fruit', 'Buah')}
+                      {dupCount > 0 ? `${label} #${dupCount + 1}` : label}
                     </button>
-                    <button
-                      type="button"
-                      onClick={swapKitchenStoveSink}
-                      className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#799182] text-white hover:bg-[#8ca394] flex items-center gap-1 whitespace-nowrap shrink-0"
-                    >
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
-                      {t('Swap Stove ↔ Sink', 'Tukar Kompor ↔ Cuci Piring')}
-                    </button>
-                  </>
+                  );
+                })}
+
+                <div className="w-px h-3.5 bg-white/14 mx-0.5 shrink-0" />
+
+                {roomHasPlate && (
+                  <button
+                    type="button"
+                    onClick={cyclePlateContent}
+                    className="px-2 py-0.5 rounded text-[9.5px] font-medium bg-white/10 text-white hover:bg-white/22 whitespace-nowrap shrink-0"
+                  >
+                    {t('Plate:', 'Piring:')}{' '}
+                    {plateContent === 'empty'
+                      ? t('Empty', 'Kosong')
+                      : plateContent === 'food'
+                        ? t('Meal', 'Makan')
+                        : t('Fruit', 'Buah')}
+                  </button>
+                )}
+                {roomHasKitchenSet && (
+                  <button
+                    type="button"
+                    onClick={swapKitchenStoveSink}
+                    className="px-2 py-0.5 rounded text-[9.5px] font-semibold bg-[#799182]/85 text-white hover:bg-[#8ca394] flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <ArrowLeftRight className="w-3 h-3" />
+                    {t('Swap Stove ↔ Sink', 'Tukar Kompor ↔ Cuci Piring')}
+                  </button>
                 )}
 
                 {selectedRotatable && (
                   <button
                     type="button"
                     onClick={rotateSelectedFurniture}
-                    className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-white/12 text-white hover:bg-white/22 flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="px-2 py-0.5 rounded text-[9.5px] font-medium bg-white/10 text-white hover:bg-white/22 flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
-                    <RotateCw className="w-3.5 h-3.5" />
+                    <RotateCw className="w-3 h-3" />
                     90°
+                  </button>
+                )}
+
+                {selectedItemObj && (
+                  <button
+                    type="button"
+                    onClick={deleteSelectedFurniture}
+                    className="px-2 py-0.5 rounded text-[9.5px] font-medium bg-[#d95b5b]/80 text-white hover:bg-[#e46c6c] flex items-center gap-1 whitespace-nowrap shrink-0"
+                    title={t('Delete selected item (Del)', 'Hapus barang terpilih (Del)')}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    {t('Delete', 'Hapus')}
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={resetRoomLayout}
-                  className="px-2.5 py-1 rounded-md text-[11px] font-medium text-[#d5dbee] hover:bg-white/12 flex items-center gap-1 whitespace-nowrap shrink-0"
+                  className="px-2 py-0.5 rounded text-[9.5px] font-medium text-[#d5dbee] hover:bg-white/12 flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
+                  <RotateCcw className="w-3 h-3" />
                   Reset
                 </button>
               </>
@@ -2330,12 +3565,40 @@ export function BedroomGameView({ characterConfig, activeRoom, onChangeRoom }: B
         )}
       </div>
 
-      {mode === 'play' && activeRoom === 'bedroom' && contextTarget === 'alarm_clock' && (
-        <div className="pointer-events-none absolute top-20 right-4 z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1a1d28]/90 border border-white/10 text-[11px] text-[#dce2f5]">
-          <Clock className="w-3.5 h-3.5 text-[#f4be6c]" />
-          {t('Alarm clock toggles Day / Night', 'Jam weker mengganti Siang / Malam')}
+      {mode === 'play' && contextTargetId === 'alarm_clock' && (
+        <div className={`pointer-events-none absolute ${isFullscreen ? 'top-12' : 'top-20'} right-2.5 z-10 flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#141722]/38 border border-white/12 text-[9.5px] text-white/90`}>
+          <Clock className="w-3 h-3 text-[#f4be6c]" />
+          {t('Alarm clock toggles Day / Night', 'Jam weker: Siang / Malam')}
         </div>
       )}
+
+      {/* Scrollable Game Pause Menu with Top Arena Dropdown, Character Studio, Settings & About */}
+      <GamePauseMenu
+        open={menuOpen}
+        activeRoom={activeRoom}
+        timeHours={timeHours}
+        autoCycleTime={autoCycleTime}
+        soundEnabled={soundEnabled}
+        showKeyGuide={showKeyGuide}
+        settings={settings}
+        onClose={() => {
+          onSetMenuOpen(false);
+          focusGameViewport();
+        }}
+        onChangeRoom={(room) => switchRoom(room)}
+        onOpenStudio={onOpenStudio}
+        onToggleAutoCycleTime={() => setAutoCycleTime((v) => !v)}
+        onApplyTimePreset={applyTimePreset}
+        onToggleSound={() => setSoundEnabled((v) => !v)}
+        onToggleKeyGuide={() => setShowKeyGuide((v) => !v)}
+        onResetRoomLayout={resetRoomLayout}
+        onResetCamera={resetCameraView}
+        onUpdateSettings={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+        onResetSettings={() => {
+          setSettings(createDefaultGameSettings());
+          showToast(t('Settings reset to default', 'Pengaturan dikembalikan ke awal'));
+        }}
+      />
     </div>
   );
 }

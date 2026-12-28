@@ -16,6 +16,10 @@ import {
 } from './ref32To39HairSheetBuilders';
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const hash01 = (n: number) => {
+  const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return s - Math.floor(s);
+};
 
 /**
  * Reusable dramatic curved anime ponytail / twintail built from layered flat wide
@@ -234,22 +238,24 @@ function addApexLongCanopy(
     });
   }
 
-  // Tier 3: Upper crown short feathered leaves
-  const cTop = 12;
+  // Tier 3: Upper crown short feathered locks (airy lifted tips)
+  const cTop = 15;
   for (let i = 0; i < cTop; i++) {
     const u = (i + 0.5) / cTop;
-    const th = wrapAngle(cfg.frontGapHalf + 0.10 + u * (Math.PI * 2 - (cfg.frontGapHalf + 0.10) * 2));
-    const yTip = hDrop(cfg.upperTipY + Math.sin(u * Math.PI) * 0.014 + (i % 2 === 0 ? -0.010 : 0.010));
+    const rA = hash01(1601 + i * 19);
+    const th = wrapAngle(cfg.frontGapHalf + 0.08 + u * (Math.PI * 2 - (cfg.frontGapHalf + 0.08) * 2) + (rA - 0.5) * 0.05);
+    const yTip = hDrop(cfg.upperTipY + Math.sin(u * Math.PI) * 0.014 + (rA - 0.5) * 0.024);
     addApexDrapeLeaf(slot, mat, `${prefix}_CrownT3_${i}`, volume, th, th, yTip, {
-      apexRadius: 0.014, apexY: 0.0050, radOffset: 0.0102, wRoot: 0.0095, wBelly: 0.020, tBelly: 0.0024, bellyPos: 0.40, midLift: 0.0052, tipFlare: 0.0058,
+      apexRadius: 0.013, apexY: 0.0048, radOffset: 0.0098, wRoot: 0.009, wBelly: 0.0155, tBelly: 0.0023, bellyPos: 0.38, midLift: 0.0048, tipFlare: 0.0102 + rA * 0.0055, twist: (i % 2 === 0 ? 1 : -1) * 0.12,
     });
   }
 
-  // Crown apex whorl seal (8 overlapping small top petals)
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    addApexDrapeLeaf(slot, mat, `${prefix}_Whorl_${i}`, volume, a, a, 0.228, {
-      apexRadius: 0.003, apexY: 0.0062, radOffset: 0.0110, wRoot: 0.009, wBelly: 0.016, tBelly: 0.0022, midLift: 0.0046, tipFlare: 0.0038, lengthSegments: 16,
+  // Crown apex whorl seal (10 staggered airy top strands lifting slightly at tips)
+  for (let i = 0; i < 10; i++) {
+    const rA = hash01(1709 + i * 29);
+    const a = (i / 10) * Math.PI * 2;
+    addApexDrapeLeaf(slot, mat, `${prefix}_Whorl_${i}`, volume, a, a, 0.224 + (rA - 0.5) * 0.016, {
+      apexRadius: 0.003, apexY: 0.0062, radOffset: 0.0104, wRoot: 0.0085, wBelly: 0.0135, tBelly: 0.0022, midLift: 0.0044, tipFlare: 0.0085 + rA * 0.0046, twist: (i % 2 === 0 ? -1 : 1) * 0.10, lengthSegments: 16,
     });
   }
 }
@@ -538,35 +544,38 @@ function buildRef48BlueLeafCrop(slot: THREE.Group, hair: HairConfig, mats: Chara
 
   buildCroppedUndercutBaseCap(slot, mat, v, { frontY: 0.190, sideY: 0.118, napeY: 0.068, clearEar: false, name: 'Ref48_BaseCap' });
 
-  // 3 dense full-360° staggered shingled tiers of plump flat leaf blades from crown apex
+  // 3 full-360° staggered tiers of slimmer tapered hair locks with softly lifted/opened tips
   const tiers = [
-    { name: 'T1', count: 22, yBase: 0.128, yFront: 0.124, rad: 0.0042, apexY: 0.0006, w: 0.023, t: 0.0036 },
-    { name: 'T2', count: 18, yBase: 0.158, yFront: 0.154, rad: 0.0076, apexY: 0.0032, w: 0.0215, t: 0.0034 },
-    { name: 'T3', count: 14, yBase: 0.196, yFront: 0.190, rad: 0.0110, apexY: 0.0058, w: 0.0195, t: 0.0030 },
+    { name: 'T1', count: 26, yBase: 0.126, yFront: 0.124, rad: 0.0040, apexY: 0.0006, w: 0.0175, t: 0.0032, flare: 0.0062 },
+    { name: 'T2', count: 22, yBase: 0.156, yFront: 0.152, rad: 0.0072, apexY: 0.0032, w: 0.0162, t: 0.0030, flare: 0.0095 },
+    { name: 'T3', count: 18, yBase: 0.194, yFront: 0.188, rad: 0.0102, apexY: 0.0056, w: 0.0148, t: 0.0026, flare: 0.0125 },
   ];
   tiers.forEach((tr, tIdx) => {
     for (let i = 0; i < tr.count; i++) {
-      const th = wrapAngle(((i + tIdx * 0.5) / tr.count) * Math.PI * 2);
+      const rA = hash01(1811 + tIdx * 97 + i * 23);
+      const rB = hash01(1907 + tIdx * 101 + i * 31);
+      const th = wrapAngle(((i + tIdx * 0.5) / tr.count) * Math.PI * 2 + (rA - 0.5) * 0.05);
       const isFront = Math.cos(th) > 0.2;
-      const alt = i % 2 === 0 ? -0.008 : 0.008;
+      const alt = (rB - 0.5) * 0.020 + (i % 2 === 0 ? -0.005 : 0.005);
       const yTip = drop((isFront ? tr.yFront : tr.yBase - 0.016) + alt);
       const sw = isFront ? -0.10 : 0.08 * Math.sign(Math.sin(th) || 1);
       addApexDrapeLeaf(slot, mat, `Ref48_${tr.name}_${i}`, v, wrapAngle(th - sw), th, yTip, {
         apexRadius: 0.006 + tIdx * 0.003,
         apexY: tr.apexY,
         radOffset: tr.rad,
-        wRoot: 0.010,
+        wRoot: 0.009,
         wBelly: tr.w,
-        wTip: 0.0008,
-        tRoot: 0.0024,
+        wTip: 0.0007,
+        tRoot: 0.0022,
         tBelly: tr.t,
-        bellyPos: 0.46,
-        tipExp: 1.28,
+        bellyPos: 0.42,
+        tipExp: 1.22,
         edgePinch: 0.68,
         outerRidge: 0.30,
         innerFlatten: 0.72,
-        midLift: 0.005 + tIdx * 0.001,
-        tipFlare: 0.0035 + tIdx * 0.0015,
+        midLift: 0.0044 + tIdx * 0.0008,
+        tipFlare: tr.flare + rA * 0.0048,
+        twist: (i % 2 === 0 ? 1 : -1) * 0.12,
       });
     }
   });
@@ -687,15 +696,16 @@ function buildRef52PetalLayeredBob(slot: THREE.Group, hair: HairConfig, mats: Ch
     });
   }
 
-  // Secondary overlapping shorter upper petals fanning gently from apex
-  const innerPetals = 10;
+  // Secondary overlapping shorter upper locks fanning softly with airy flared tips
+  const innerPetals = 13;
   for (let i = 0; i < innerPetals; i++) {
-    const th = wrapAngle(((i + 0.5) / innerPetals) * Math.PI * 2);
-    const tipY = drop(0.146 + (i % 2 === 0 ? -0.010 : 0.010));
+    const rA = hash01(2003 + i * 17);
+    const th = wrapAngle(((i + 0.5) / innerPetals) * Math.PI * 2 + (rA - 0.5) * 0.04);
+    const tipY = drop(0.144 + (rA - 0.5) * 0.022);
     addApexDrapeLeaf(slot, mat, `Ref52_PetalTop_${i}`, v, th, th, tipY, {
-      apexRadius: 0.010, apexY: 0.0042, radOffset: 0.0084,
-      wRoot: 0.010, wBelly: 0.025, wTip: 0.0008, tRoot: 0.0022, tBelly: 0.0030,
-      bellyPos: 0.48, tipExp: 1.22, midLift: 0.0055, tipFlare: 0.0052,
+      apexRadius: 0.010, apexY: 0.0042, radOffset: 0.0080,
+      wRoot: 0.009, wBelly: 0.0195, wTip: 0.0007, tRoot: 0.0021, tBelly: 0.0028,
+      bellyPos: 0.44, tipExp: 1.20, midLift: 0.0048, tipFlare: 0.0105 + rA * 0.0050, twist: (i % 2 === 0 ? 1 : -1) * 0.11,
     });
   }
 }

@@ -1068,6 +1068,10 @@ export function buildRef31AsymSweptSpikes(
   // entire sides, temples, occiput, and nape cleanly with zero banana bulk.
   // =========================================================================
   const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  const hash01 = (n: number) => {
+    const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
 
   const addFlatWideLeaf = (
     name: string,
@@ -1080,15 +1084,22 @@ export function buildRef31AsymSweptSpikes(
     tBelly: number,
     bellyPos = 0.42,
     liftMid = 0.003,
+    tipFlare = 0.0065,
+    twist = 0,
   ) => {
     // Interpolate along shortest angular arc so leaves crossing ±PI never wrap around the face!
     const delta = wrapAngle(thTip - thRoot);
-    const th1 = wrapAngle(thRoot + delta * 0.30);
-    const th2 = wrapAngle(thRoot + delta * 0.68);
+    const th1 = wrapAngle(thRoot + delta * 0.28);
+    const th2 = wrapAngle(thRoot + delta * 0.66);
     const thEnd = wrapAngle(thRoot + delta);
     const midTh = wrapAngle(thRoot + delta * 0.50);
-    const y1 = THREE.MathUtils.lerp(yRoot, yTip, 0.28) + liftMid;
-    const y2 = THREE.MathUtils.lerp(yRoot, yTip, 0.68) + liftMid * 0.55;
+    const y1 = THREE.MathUtils.lerp(yRoot, yTip, 0.26) + liftMid;
+    const y2 = THREE.MathUtils.lerp(yRoot, yTip, 0.66) + liftMid * 0.65;
+
+    // Gentle outward peel toward the tip so each lock opens slightly instead of pressing flat like scales
+    const tipLift = Math.max(0.0025, tipFlare);
+    const midRad = radOffset + liftMid * 0.45 + tipLift * 0.34;
+    const tipRad = radOffset + liftMid * 0.35 + tipLift;
 
     addSheet(
       slot,
@@ -1096,25 +1107,26 @@ export function buildRef31AsymSweptSpikes(
       name,
       {
         points: [
-          skullPt(thRoot, yRoot, Math.max(0.0018, radOffset - 0.0022)),
-          skullPt(th1, y1, radOffset + 0.0004),
-          skullPt(th2, y2, radOffset + 0.0009),
-          skullPt(thEnd, yTip, radOffset - 0.0005),
+          skullPt(thRoot, yRoot, Math.max(0.0016, radOffset - 0.0020)),
+          skullPt(th1, y1, radOffset + liftMid * 0.35 + 0.0008),
+          skullPt(th2, y2, midRad),
+          skullPt(thEnd, yTip, tipRad),
         ],
-        wRoot: wBelly * 0.72,
+        wRoot: wBelly * 0.68,
         wBelly,
-        wTip: 0.0004,
+        wTip: 0.00045,
         tRoot: tBelly * 0.72,
         tBelly,
-        tTip: 0.00025,
+        tTip: 0.00028,
         bellyPos,
-        tipExp: 1.36,
+        tipExp: 1.24,
         outStart: [Math.sin(thRoot) * 0.94, 0.22, Math.cos(thRoot) * 0.94],
-        outEnd: [Math.sin(midTh) * 0.98, 0.08, Math.cos(midTh) * 0.98],
-        edgePinch: 0.72,     // Razor-thin flat leaf edges
-        outerRidge: 0.24,    // Crisp subtle central leaf vein catchlight
-        innerFlatten: 0.76,  // Flat hugging underside so leaves shingle flush over scalp
-        lengthSegments: 18,
+        outEnd: [Math.sin(midTh) * 0.96, 0.14, Math.cos(midTh) * 0.96],
+        edgePinch: 0.72,     // Crisp tapered edges
+        outerRidge: 0.26,    // Clean central ridge catchlight
+        innerFlatten: 0.74,  // Concave/flat underside casts airy shadow beneath lifted tips
+        twist,
+        lengthSegments: 20,
         radialSegments: 14,
       },
       v,
@@ -1141,19 +1153,21 @@ export function buildRef31AsymSweptSpikes(
     return THREE.MathUtils.lerp(0.098, 0.068, Math.pow(u, 0.85)) + baseRowDrop;
   };
 
-  // --- GROUP D: SIDES & TEMPLES (Left & Right, 2 flat wide shingled tiers per side) ---
-  ([-1, 1] as const).forEach((s) => {
+  // --- GROUP D: SIDES & TEMPLES (Left & Right, slimmer airy locks with softly opened tips) ---
+  ([-1, 1] as const).forEach((s, sideIdx) => {
     const label = s > 0 ? 'Right' : 'Left';
 
-    // Side Inner Tier: 6 wide flat thin leaves hugging from temple front cleanly around ear top
-    const sideInnerCount = 6;
+    // Side Inner Tier: 8 slimmer feathered locks hugging temple cleanly around ear top with gently lifted tips
+    const sideInnerCount = 8;
     for (let i = 0; i < sideInnerCount; i++) {
       const u = i / (sideInnerCount - 1);
+      const rA = hash01(101 + sideIdx * 37 + i * 7);
+      const rB = hash01(211 + sideIdx * 43 + i * 11);
       const absTh = THREE.MathUtils.lerp(0.98, 1.88, u);
       const thRoot = s * (absTh - 0.06);
-      const thTip = s * (absTh + 0.08);
+      const thTip = s * (absTh + 0.08) + (rA - 0.5) * 0.05;
       const yRoot = THREE.MathUtils.lerp(0.222, 0.214, u);
-      const altTip = i % 2 === 0 ? -0.0025 : 0.0025;
+      const altTip = (rB - 0.5) * 0.011 + (i % 2 === 0 ? -0.004 : 0.004);
       const yTip = earAndNapeTipY(thTip, 0) + altTip;
       addFlatWideLeaf(
         `Ref31_${label}Side_Inner_${i}`,
@@ -1161,105 +1175,118 @@ export function buildRef31AsymSweptSpikes(
         thTip,
         yRoot,
         yTip,
-        0.0040,
-        0.0185, // Wide flat leaf (37mm total width)
-        0.0024, // Very thin (4.8mm total thickness -> ~7.7:1 width:thick!)
-        0.44,
-        0.0022,
+        0.0038,
+        0.0145,
+        0.0023,
+        0.40,
+        0.0026,
+        0.0048 + rA * 0.0038,
+        (i % 2 === 0 ? 1 : -1) * 0.08,
       );
     }
 
-    // Side Outer Tier: 5 staggered wide flat thin leaves sweeping smoothly over upper temple
-    const sideOuterCount = 5;
+    // Side Outer Tier: 7 staggered locks sweeping over upper temple with airy flared tips
+    const sideOuterCount = 7;
     for (let i = 0; i < sideOuterCount; i++) {
       const u = (i + 0.5) / sideOuterCount;
+      const rA = hash01(307 + sideIdx * 53 + i * 13);
+      const rB = hash01(401 + sideIdx * 59 + i * 17);
       const absTh = THREE.MathUtils.lerp(0.96, 1.86, u);
-      // Follow gentle asymmetrical sweep: viewer's right (+1) sweeps back slightly more neatly,
-      // viewer's left (-1) flows slightly forward-down underneath the big sweeping crest
       const thRoot = s * absTh - 0.14;
-      const thTip = s * absTh + (s > 0 ? 0.10 : 0.06);
-      const yRoot = THREE.MathUtils.lerp(0.244, 0.236, u);
-      const altTip = i % 2 === 0 ? -0.002 : 0.003;
-      const yTip = earAndNapeTipY(thTip, 0.022) + altTip;
+      const thTip = s * absTh + (s > 0 ? 0.10 : 0.06) + (rA - 0.5) * 0.06;
+      const yRoot = THREE.MathUtils.lerp(0.246, 0.236, u);
+      const altTip = (rB - 0.5) * 0.016 + (i % 2 === 0 ? -0.005 : 0.005);
+      const yTip = earAndNapeTipY(thTip, 0.020) + altTip;
       addFlatWideLeaf(
         `Ref31_${label}Side_Outer_${i}`,
         thRoot,
         thTip,
         yRoot,
         yTip,
-        0.0062,
-        0.0175,
+        0.0060,
+        0.0138,
         0.0022,
-        0.42,
-        0.0028,
+        0.38,
+        0.0034,
+        0.0072 + rA * 0.0052,
+        (i % 2 === 0 ? -1 : 1) * 0.11,
       );
     }
   });
 
-  // --- GROUP E: FULL BACK & OCCIPUT (3 flat wide shingled tiers covering the entire back scalp) ---
-  // Continuous angular span wrapping cleanly from behind Right Ear (+1.86) across ±PI to behind Left Ear (-1.86)
-  const backStart = 1.86;
-  const backSpan = (Math.PI * 2) - backStart * 2; // ~2.56 rad across the back
+  // --- GROUP E: FULL BACK & OCCIPUT (Airy, staggered locks with gently opened/flared tips — no fish-scale rows!) ---
+  const backStart = 1.84;
+  const backSpan = (Math.PI * 2) - backStart * 2;
 
-  // Back Row 1 (Lower Nape Base): 12 wide flat thin leaves hugging tightly down to the nape
-  const backInnerCount = 12;
+  // Back Row 1 (Lower Nape Base): 16 slender softly-flared locks draping down to the nape
+  const backInnerCount = 16;
   for (let i = 0; i < backInnerCount; i++) {
     const u = i / (backInnerCount - 1);
-    const thTip = wrapAngle(backStart + u * backSpan);
-    // Subtle diagonal right-to-left sweep across the back matching the hairstyle above
+    const rA = hash01(503 + i * 19);
+    const rB = hash01(607 + i * 23);
+    const thTip = wrapAngle(backStart + u * backSpan + (rA - 0.5) * 0.045);
     const sweep = THREE.MathUtils.lerp(0.16, 0.08, u);
     const thRoot = wrapAngle(thTip - sweep);
-    const yRoot = 0.206 + Math.sin(u * Math.PI) * 0.012;
-    const altScallop = i % 2 === 0 ? -0.0035 : 0.003;
-    const yTip = scaleDrop(earAndNapeTipY(thTip, 0) + altScallop, 0.200);
+    const yRoot = 0.208 + Math.sin(u * Math.PI) * 0.014 + (rB - 0.5) * 0.008;
+    const altScallop = (rB - 0.5) * 0.013 + (i % 2 === 0 ? -0.004 : 0.004);
+    const yTip = scaleDrop(earAndNapeTipY(thTip, -0.002) + altScallop, 0.200);
     addFlatWideLeaf(
       `Ref31_Back_Inner_${i}`,
       thRoot,
       thTip,
       yRoot,
       yTip,
-      0.0042,
-      0.0225, // Wide flat leaf (45mm total width)
-      0.0026, // Thin flat (5.2mm total thickness -> ~8.6:1 width:thick!)
-      0.46,
-      0.0024,
+      0.0040,
+      0.0168, // Slimmer lock silhouette prevents wide flat fish scales
+      0.0025,
+      0.40,
+      0.0028,
+      0.0052 + rA * 0.0046, // Gently lifted off the nape so tips open slightly
+      (i % 2 === 0 ? 1 : -1) * 0.09,
     );
   }
 
-  // Back Row 2 (Mid-Occiput Shingled Tier): 10 wide flat thin leaves staggered neatly between Row 1 seams
-  const backMidCount = 10;
+  // Back Row 2 (Mid-Occiput Airy Layer): 15 staggered locks with varied lengths breaking horizontal tile lines
+  const backMidCount = 15;
   for (let i = 0; i < backMidCount; i++) {
     const u = (i + 0.5) / backMidCount;
-    const thTip = wrapAngle(backStart + 0.04 + u * (backSpan - 0.08));
+    const rA = hash01(709 + i * 29);
+    const rB = hash01(811 + i * 31);
+    const thTip = wrapAngle(backStart + 0.03 + u * (backSpan - 0.06) + (rA - 0.5) * 0.065);
     const sweep = THREE.MathUtils.lerp(0.24, 0.14, u);
     const thRoot = wrapAngle(thTip - sweep);
-    const yRoot = 0.238 + Math.sin(u * Math.PI) * 0.010;
-    const altScallop = i % 2 === 0 ? -0.003 : 0.0035;
-    const yTip = earAndNapeTipY(thTip, 0.046) + altScallop;
+    const yRoot = 0.240 + Math.sin(u * Math.PI) * 0.012 + (rB - 0.5) * 0.010;
+    const altScallop = (rB - 0.5) * 0.024 + (i % 2 === 0 ? -0.006 : 0.006);
+    const yTip = earAndNapeTipY(thTip, 0.042) + altScallop;
     addFlatWideLeaf(
       `Ref31_Back_Mid_${i}`,
       thRoot,
       thTip,
       yRoot,
       yTip,
-      0.0064,
-      0.0215,
+      0.0062,
+      0.0156,
       0.0024,
-      0.44,
-      0.0030,
+      0.38,
+      0.0038,
+      0.0082 + rA * 0.0058, // Mid tips flare cleanly outward with subtle air gap over Row 1
+      (i % 2 === 0 ? -1 : 1) * 0.13,
     );
   }
 
-  // Back Row 3 (Apex-Anchored Upper Crown Swept Tier): 12 wide flat thin leaves originating RIGHT AT the crown apex!
-  const backUpperCount = 12;
+  // Back Row 3 (Apex-Anchored Upper Crown Swept Locks): 16 slender locks opening softly at varied heights
+  const backUpperCount = 16;
   for (let i = 0; i < backUpperCount; i++) {
     const u = i / (backUpperCount - 1);
-    const thTip = wrapAngle(1.52 + u * ((Math.PI * 2) - 1.52 * 2));
-    const thRoot = wrapAngle(thTip - 0.26);
-    const altScallop = i % 2 === 0 ? -0.005 : 0.005;
-    const yTip = 0.164 + Math.sin(u * Math.PI) * 0.014 + altScallop;
-    const th1 = wrapAngle(thRoot + wrapAngle(thTip - thRoot) * 0.28);
-    const th2 = wrapAngle(thRoot + wrapAngle(thTip - thRoot) * 0.65);
+    const rA = hash01(907 + i * 37);
+    const rB = hash01(1013 + i * 41);
+    const thTip = wrapAngle(1.50 + u * ((Math.PI * 2) - 1.50 * 2) + (rA - 0.5) * 0.06);
+    const thRoot = wrapAngle(thTip - 0.24);
+    const altScallop = (rB - 0.5) * 0.026 + (i % 2 === 0 ? -0.006 : 0.006);
+    const yTip = 0.160 + Math.sin(u * Math.PI) * 0.016 + altScallop;
+    const th1 = wrapAngle(thRoot + wrapAngle(thTip - thRoot) * 0.26);
+    const th2 = wrapAngle(thRoot + wrapAngle(thTip - thRoot) * 0.64);
+    const flareAmt = 0.0095 + rA * 0.0068;
     addSheet(
       slot,
       mat,
@@ -1267,23 +1294,24 @@ export function buildRef31AsymSweptSpikes(
       {
         points: [
           [Math.sin(thRoot) * 0.009, 0.280, -0.015 + Math.cos(thRoot) * 0.009],
-          skullPt(th1, 0.266, 0.0068),
-          skullPt(th2, 0.228, 0.0086),
-          skullPt(thTip, yTip, 0.0076),
+          skullPt(th1, 0.266, 0.0074),
+          skullPt(th2, THREE.MathUtils.lerp(0.246, yTip + 0.024, 0.45), 0.0102 + flareAmt * 0.36),
+          skullPt(thTip, yTip, 0.0082 + flareAmt),
         ],
-        wRoot: 0.011,
-        wBelly: 0.0235,
+        wRoot: 0.0095,
+        wBelly: 0.0165,
         wTip: 0.0005,
         tRoot: 0.0020,
         tBelly: 0.0025,
         tTip: 0.0003,
-        bellyPos: 0.44,
-        tipExp: 1.36,
+        bellyPos: 0.40,
+        tipExp: 1.24,
         outStart: [Math.sin(thRoot) * 0.55, 0.82, Math.cos(thRoot) * 0.55],
-        outEnd: [Math.sin(thTip) * 0.96, 0.14, Math.cos(thTip) * 0.96],
+        outEnd: [Math.sin(thTip) * 0.96, 0.18, Math.cos(thTip) * 0.96],
         edgePinch: 0.72,
-        outerRidge: 0.24,
-        innerFlatten: 0.76,
+        outerRidge: 0.26,
+        innerFlatten: 0.74,
+        twist: (i % 2 === 0 ? 1 : -1) * 0.14,
         rootTuck: true,
         lengthSegments: 22,
         radialSegments: 14,
@@ -1292,11 +1320,16 @@ export function buildRef31AsymSweptSpikes(
     );
   }
 
-  // Crown apex whorl seal (8 overlapping small top petals covering exact center vertex cleanly)
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const thTip = wrapAngle(a + 0.28);
-    const midTh = wrapAngle(a + 0.14);
+  // Crown apex whorl seal (10 staggered airy top strands lifting slightly at tips so crown isn't flat)
+  const whorlCount = 10;
+  for (let i = 0; i < whorlCount; i++) {
+    const rA = hash01(1103 + i * 43);
+    const rB = hash01(1201 + i * 47);
+    const a = (i / whorlCount) * Math.PI * 2;
+    const thTip = wrapAngle(a + 0.26 + (rA - 0.5) * 0.08);
+    const midTh = wrapAngle(a + 0.13);
+    const yTip = 0.224 + (rB - 0.5) * 0.020;
+    const flare = 0.0065 + rA * 0.0050;
     addSheet(
       slot,
       mat,
@@ -1304,21 +1337,23 @@ export function buildRef31AsymSweptSpikes(
       {
         points: [
           [Math.sin(a) * 0.004, 0.282, -0.015 + Math.cos(a) * 0.004],
-          skullPt(midTh, 0.268, 0.0082),
-          skullPt(thTip, 0.232, 0.0078),
+          skullPt(midTh, 0.268, 0.0086 + flare * 0.32),
+          skullPt(thTip, yTip, 0.0084 + flare),
         ],
-        wRoot: 0.009,
-        wBelly: 0.0165,
+        wRoot: 0.008,
+        wBelly: 0.0132,
         wTip: 0.0005,
         tRoot: 0.0018,
         tBelly: 0.0022,
         tTip: 0.0003,
-        bellyPos: 0.40,
+        bellyPos: 0.36,
+        tipExp: 1.22,
         outStart: [Math.sin(a) * 0.45, 0.88, Math.cos(a) * 0.45],
-        outEnd: [Math.sin(thTip) * 0.88, 0.46, Math.cos(thTip) * 0.88],
+        outEnd: [Math.sin(thTip) * 0.86, 0.50, Math.cos(thTip) * 0.86],
         edgePinch: 0.72,
-        outerRidge: 0.24,
-        innerFlatten: 0.76,
+        outerRidge: 0.26,
+        innerFlatten: 0.74,
+        twist: (i % 2 === 0 ? -1 : 1) * 0.12,
         rootTuck: true,
         lengthSegments: 16,
         radialSegments: 12,

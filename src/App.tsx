@@ -7,6 +7,8 @@ import {
   Download,
   Grid3X3,
   Image as ImageIcon,
+  Maximize2,
+  Minimize2,
   PanelRightClose,
   PanelRightOpen,
   Pause,
@@ -42,7 +44,7 @@ import {
 } from './components/InspectorPanels';
 import { MeshEditorWorkspace } from './components/MeshEditorWorkspace';
 import { BedroomGameView } from './components/BedroomGameView';
-import { ROOM_LIST, RoomId } from './types/game';
+import { RoomId } from './types/game';
 import { exportCharacterJSON, getDefaultGLBOffset, loadGLBFromFile } from './engine/exporters';
 import { createDefaultCustomGLBMaterial } from './engine/glbMaterials';
 import { useLanguage } from './i18n/LanguageContext';
@@ -155,7 +157,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<StudioTabId>('game');
   const [activeGameRoom, setActiveGameRoom] = useState<RoomId>(() => {
     try {
-      const raw = localStorage.getItem('atelier_life_game_v2');
+      const raw =
+        localStorage.getItem('atelier_life_game_v3') ??
+        localStorage.getItem('atelier_life_game_v2');
       if (raw) {
         const parsed = JSON.parse(raw) as { activeRoom?: string };
         if (parsed.activeRoom === 'kitchen') return 'kitchen';
@@ -166,6 +170,7 @@ export default function App() {
     return 'bedroom';
   });
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [gameMenuOpen, setGameMenuOpen] = useState<boolean>(false);
 
   // Viewport & Animation state
   const [animationId, setAnimationId] = useState<AnimationId>('idle');
@@ -230,7 +235,37 @@ export default function App() {
   );
   const [customAttachments, setCustomAttachments] = useState<CustomGLBAttachment[]>([]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [isAppFullscreen, setIsAppFullscreen] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onFs = () => setIsAppFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const toggleAppFullscreen = async () => {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // ignore
+      }
+      setIsAppFullscreen(false);
+      return;
+    }
+    const el = document.documentElement;
+    if (el.requestFullscreen) {
+      try {
+        await el.requestFullscreen();
+        setIsAppFullscreen(true);
+        return;
+      } catch {
+        // Fallback if embedded iframe restricts native fullscreen
+      }
+    }
+    setIsAppFullscreen((v) => !v);
+  };
 
   const showNotice = useCallback((msg: string) => {
     setToast(msg);
@@ -242,9 +277,10 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Keyboard shortcut 'H' to collapse/expand inspector drawer for Zen inspection
+  // Keyboard shortcut 'H' to collapse/expand inspector drawer for Zen inspection (Studio modes only)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (activeTab === 'game') return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -258,7 +294,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [activeTab]);
 
   const persistSaved = (next: SavedCharacterEntry[]) => {
     setSavedCharacters(next);
@@ -693,38 +729,41 @@ export default function App() {
   ];
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#141620]">
-      {/* Strict 3-Zone Top Bar */}
-      <header className="h-13 shrink-0 bg-[#f8f9fb] border-b border-[#d6dce7] px-4 md:px-5 flex items-center justify-between gap-4 md:gap-8 z-20">
+    <div className="relative flex flex-col h-screen w-screen overflow-hidden bg-[#141620]">
+      {/* Strict 3-Zone Top Bar (Compact & transparent floating bar in Game mode) */}
+      <header
+        className={
+          activeTab === 'game'
+            ? 'absolute top-0 inset-x-0 h-9 bg-[#141722]/34 border-b border-white/12 px-2.5 md:px-3 flex items-center justify-between gap-2 z-20'
+            : 'h-11 shrink-0 bg-[#f8f9fb]/78 border-b border-[#d6dce7]/80 px-3 md:px-4 flex items-center justify-between gap-3 md:gap-6 z-20'
+        }
+      >
         {/* Zone 1: Single Wordmark */}
-        <span className="text-[15px] font-bold tracking-tight text-[#1c1d26] whitespace-nowrap shrink-0">
+        <span
+          className={`font-bold tracking-tight whitespace-nowrap shrink-0 ${
+            activeTab === 'game' ? 'text-[12px] text-white' : 'text-[13.5px] text-[#1c1d26]'
+          }`}
+        >
           Atelier Doll 3D
         </span>
 
-        {/* Zone 2: Arena Dropdown in Game mode, Studio Tabs in Editor mode */}
+        {/* Zone 2: Menu (Pause) button in Game mode, Studio Tabs in Editor mode */}
         {activeTab === 'game' ? (
-          <div className="flex items-center gap-2">
-            <label
-              htmlFor="header-arena-select"
-              className="text-[12px] font-semibold text-[#5e6375] whitespace-nowrap"
-            >
-              {t('Arena', 'Arena')}
-            </label>
-            <select
-              id="header-arena-select"
-              value={activeGameRoom}
-              onChange={(e) => setActiveGameRoom(e.target.value as RoomId)}
-              className="px-3 py-1.5 text-[12px] font-semibold bg-white border border-[#cfd6e3] rounded-lg text-[#1c1d26] focus:outline-none focus:border-[#2f2a48] cursor-pointer shadow-xs"
-            >
-              {ROOM_LIST.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {lang === 'id' ? r.labelId : r.labelEn}
-                </option>
-              ))}
-            </select>
-          </div>
+          <button
+            type="button"
+            onClick={() => setGameMenuOpen((v) => !v)}
+            className={`px-2.5 py-1 text-[10.5px] font-semibold rounded-md transition-colors flex items-center gap-1 border cursor-pointer ${
+              gameMenuOpen
+                ? 'bg-[#f4be6c]/85 border-[#f4be6c]/80 text-[#1c1d26]'
+                : 'bg-[#141722]/40 border-white/18 text-white hover:bg-[#141722]/62'
+            }`}
+            aria-expanded={gameMenuOpen}
+          >
+            <Pause className="w-3 h-3" />
+            <span>{t('Menu (Pause)', 'Menu')}</span>
+          </button>
         ) : (
-          <nav className="flex items-center gap-5 md:gap-6 overflow-x-auto">
+          <nav className="flex items-center gap-4 md:gap-5 overflow-x-auto">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -735,7 +774,7 @@ export default function App() {
                     setActiveTab(item.id);
                     setInspectorOpen(true);
                   }}
-                  className={`py-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  className={`py-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
                       ? 'border-[#2f2a48] text-[#1c1d26]'
                       : 'border-transparent text-[#5e6375] hover:text-[#1c1d26]'
@@ -749,19 +788,27 @@ export default function App() {
         )}
 
         {/* Zone 3: Language Switcher + Mode-Appropriate Action */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div
-            className="flex items-center p-0.5 rounded-lg bg-[#eceff5] border border-[#d6dce7]"
+            className={`flex items-center p-0.5 rounded-md border ${
+              activeTab === 'game'
+                ? 'bg-[#141722]/36 border-white/15'
+                : 'bg-[#eceff5]/80 border-[#d6dce7]'
+            }`}
             role="group"
             aria-label={t('Language', 'Bahasa')}
           >
             <button
               type="button"
               onClick={() => setLang('id')}
-              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+              className={`px-1.5 py-0.5 text-[9.5px] font-semibold rounded transition-colors ${
                 lang === 'id'
-                  ? 'bg-white text-[#1c1d26] shadow-xs'
-                  : 'text-[#5c6173] hover:text-[#1c1d26]'
+                  ? activeTab === 'game'
+                    ? 'bg-white/85 text-[#1c1d26]'
+                    : 'bg-white text-[#1c1d26] shadow-xs'
+                  : activeTab === 'game'
+                    ? 'text-white/75 hover:text-white'
+                    : 'text-[#5c6173] hover:text-[#1c1d26]'
               }`}
               title="Bahasa Indonesia"
             >
@@ -770,10 +817,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+              className={`px-1.5 py-0.5 text-[9.5px] font-semibold rounded transition-colors ${
                 lang === 'en'
-                  ? 'bg-white text-[#1c1d26] shadow-xs'
-                  : 'text-[#5c6173] hover:text-[#1c1d26]'
+                  ? activeTab === 'game'
+                    ? 'bg-white/85 text-[#1c1d26]'
+                    : 'bg-white text-[#1c1d26] shadow-xs'
+                  : activeTab === 'game'
+                    ? 'text-white/75 hover:text-white'
+                    : 'text-[#5c6173] hover:text-[#1c1d26]'
               }`}
               title="English"
             >
@@ -781,15 +832,26 @@ export default function App() {
             </button>
           </div>
           {activeTab !== 'game' && (
-            <button
-              type="button"
-              disabled={isExporting}
-              onClick={handleExportGLB}
-              className="px-3.5 py-2 text-[12px] font-semibold bg-[#2f2a48] text-white rounded-lg hover:bg-[#3f385f] disabled:opacity-60 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {isExporting ? t('Exporting...', 'Mengekspor...') : t('Export GLB', 'Ekspor GLB')}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={toggleAppFullscreen}
+                className="p-1.5 rounded-md bg-[#eceff5]/80 text-[#1c1d26] hover:bg-[#dfe4ee] transition-colors shrink-0"
+                title={isAppFullscreen ? t('Exit Fullscreen', 'Keluar Layar Penuh') : t('Fullscreen Mode', 'Mode Layar Penuh')}
+                aria-label={isAppFullscreen ? t('Exit Fullscreen', 'Keluar Layar Penuh') : t('Fullscreen Mode', 'Mode Layar Penuh')}
+              >
+                {isAppFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleExportGLB}
+                className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#2f2a48]/90 text-white rounded-md hover:bg-[#3f385f] disabled:opacity-60 transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3 h-3" />
+                {isExporting ? t('Exporting...', 'Mengekspor...') : t('Export GLB', 'Ekspor GLB')}
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -808,6 +870,13 @@ export default function App() {
             characterConfig={config}
             activeRoom={activeGameRoom}
             onChangeRoom={setActiveGameRoom}
+            menuOpen={gameMenuOpen}
+            onSetMenuOpen={setGameMenuOpen}
+            onOpenStudio={() => {
+              setGameMenuOpen(false);
+              setActiveTab('body_face');
+              setInspectorOpen(true);
+            }}
           />
         </div>
       )}
@@ -853,8 +922,8 @@ export default function App() {
 
           {/* Compact View Joint Mode Bar (top-right, visible only when View Joint is ON) */}
           {showJointView && (
-            <div className="absolute top-4 right-4 z-20 bg-[#f8f9fb] border border-[#cfd6e3] rounded-xl shadow-md p-1.5 flex items-center gap-1">
-              <span className="text-[11px] font-semibold text-[#1c1d26] px-1.5 whitespace-nowrap">
+            <div className="absolute top-2.5 right-2.5 z-20 bg-[#f8f9fb]/65 border border-[#cfd6e3]/75 rounded-lg shadow-sm p-1 flex items-center gap-1">
+              <span className="text-[10px] font-semibold text-[#1c1d26] px-1 whitespace-nowrap">
                 {t('View Joint', 'Lihat Sendi')}
               </span>
               {(
@@ -868,23 +937,23 @@ export default function App() {
                   key={m.id}
                   type="button"
                   onClick={() => setJointViewMode(m.id)}
-                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                  className={`px-1.5 py-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
                     jointViewMode === m.id
-                      ? 'bg-[#2f2a48] text-white'
-                      : 'text-[#484d5e] hover:bg-[#e9edf5]'
+                      ? 'bg-[#2f2a48]/90 text-white'
+                      : 'text-[#3c4152] hover:bg-white/60'
                   }`}
                 >
                   {m.label}
                 </button>
               ))}
-              <div className="w-px h-4 bg-[#dce1ec] mx-0.5" />
+              <div className="w-px h-3.5 bg-[#cfd6e3]/80 mx-0.5" />
               <button
                 type="button"
                 onClick={() => setEnableJointGizmo((g) => !g)}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-1.5 py-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
                   enableJointGizmo
-                    ? 'bg-[#2f2a48] text-white'
-                    : 'text-[#484d5e] hover:bg-[#e9edf5]'
+                    ? 'bg-[#2f2a48]/90 text-white'
+                    : 'text-[#3c4152] hover:bg-white/60'
                 }`}
                 title={t('Toggle 3D Rotation Gizmo on Selected Joint', 'Aktifkan/Matikan Gizmo Putar 3D')}
               >
@@ -893,20 +962,20 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowJointView(false)}
-                className="p-1 text-[#5e6375] hover:text-[#1c1d26] rounded-md hover:bg-[#e9edf5]"
+                className="p-0.5 text-[#5e6375] hover:text-[#1c1d26] rounded hover:bg-white/60"
                 title={t('Close View Joint', 'Tutup Lihat Sendi')}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
             </div>
           )}
 
           {/* Optional Reference Turnaround Sheet Comparison Card */}
           {showReference && (
-            <div className="absolute top-4 left-4 z-20 w-64 bg-[#f8f9fb] border border-[#cfd6e3] rounded-xl shadow-md overflow-hidden">
-              <div className="flex items-center justify-between px-3 py-2 border-b border-[#e2e6ef]">
-                <span className="text-[12px] font-semibold text-[#1c1d26]">
-                  {t('Reference Compare', 'Bandingkan Referensi')}
+            <div className="absolute top-2.5 left-2.5 z-20 w-52 bg-[#f8f9fb]/70 border border-[#cfd6e3]/75 rounded-lg shadow-sm overflow-hidden">
+              <div className="flex items-center justify-between px-2 py-1 border-b border-[#e2e6ef]/80">
+                <span className="text-[10.5px] font-semibold text-[#1c1d26]">
+                  {t('Reference Compare', 'Referensi')}
                 </span>
                 <button
                   type="button"
@@ -914,27 +983,27 @@ export default function App() {
                   className="p-0.5 text-[#5e6375] hover:text-[#1c1d26]"
                   aria-label={t('Close reference sheet', 'Tutup lembar referensi')}
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3 h-3" />
                 </button>
               </div>
-              <div className="p-2 bg-[#e8ebf1]">
+              <div className="p-1.5 bg-[#e8ebf1]/60">
                 <img
                   src={REFERENCE_SHEETS[refSheetIdx].src}
                   alt={REFERENCE_SHEETS[refSheetIdx].label}
                   referrerPolicy="no-referrer"
-                  className="w-full h-44 object-contain rounded-md bg-white"
+                  className="w-full h-36 object-contain rounded bg-white/85"
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-1 p-1.5 bg-[#f8f9fb] border-t border-[#e2e6ef]">
+              <div className="flex flex-wrap items-center gap-0.5 p-1 bg-[#f8f9fb]/65 border-t border-[#e2e6ef]/80">
                 {REFERENCE_SHEETS.map((sheet, idx) => (
                   <button
                     key={sheet.id}
                     type="button"
                     onClick={() => setRefSheetIdx(idx)}
-                    className={`flex-1 min-w-[46px] py-1 text-[11px] font-medium rounded transition-colors ${
+                    className={`flex-1 min-w-[40px] py-0.5 text-[9.5px] font-medium rounded transition-colors ${
                       refSheetIdx === idx
-                        ? 'bg-[#2f2a48] text-white'
-                        : 'text-[#555a6c] hover:bg-[#e9edf5]'
+                        ? 'bg-[#2f2a48]/90 text-white'
+                        : 'text-[#484d5e] hover:bg-white/60'
                     }`}
                   >
                     {sheet.label}
@@ -945,19 +1014,19 @@ export default function App() {
           )}
 
           {/* Unified Compact Bottom Viewport Dock (Zero backdrop-blur over WebGL) */}
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 max-w-[96%] bg-[#f8f9fb] border border-[#cfd6e3] rounded-xl shadow-md px-3 py-2 flex items-center gap-3 overflow-x-auto">
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 max-w-[96%] bg-[#f8f9fb]/58 border border-[#cfd6e3]/70 rounded-lg shadow-sm px-1.5 py-0.5 flex items-center gap-1.5 overflow-x-auto">
             {/* Camera View Presets */}
-            <div className="flex items-center gap-1 shrink-0">
-              <Camera className="w-3.5 h-3.5 text-[#666b7d] mr-0.5" />
+            <div className="flex items-center gap-0.5 shrink-0">
+              <Camera className="w-3 h-3 text-[#666b7d] mr-0.5" />
               {cameraButtons.map((btn) => (
                 <button
                   key={btn.id}
                   type="button"
                   onClick={() => handleCameraPreset(btn.id)}
-                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                  className={`px-1.5 py-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
                     activeCamera === btn.id
-                      ? 'bg-[#2f2a48] text-white'
-                      : 'text-[#484d5e] hover:bg-[#e9edf5]'
+                      ? 'bg-[#2f2a48]/90 text-white'
+                      : 'text-[#484d5e] hover:bg-white/60'
                   }`}
                 >
                   {btn.label}
@@ -965,16 +1034,16 @@ export default function App() {
               ))}
             </div>
 
-            <div className="w-px h-5 bg-[#dce1ec] shrink-0" />
+            <div className="w-px h-3.5 bg-[#dce1ec]/80 shrink-0" />
 
             {/* Perspective / Orthographic Toggle */}
-            <div className="flex items-center gap-0.5 bg-[#eceff5] p-0.5 rounded-md shrink-0">
+            <div className="flex items-center gap-0.5 bg-[#eceff5]/70 p-0.5 rounded shrink-0">
               <button
                 type="button"
                 onClick={() => setProjection('perspective')}
-                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap ${
+                className={`px-1.5 py-0.5 text-[10px] font-medium rounded whitespace-nowrap ${
                   projection === 'perspective'
-                    ? 'bg-white text-[#1c1d26] shadow-xs'
+                    ? 'bg-white/90 text-[#1c1d26] shadow-xs'
                     : 'text-[#5c6173] hover:text-[#1c1d26]'
                 }`}
               >
@@ -983,9 +1052,9 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setProjection('orthographic')}
-                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap ${
+                className={`px-1.5 py-0.5 text-[10px] font-medium rounded whitespace-nowrap ${
                   projection === 'orthographic'
-                    ? 'bg-white text-[#1c1d26] shadow-xs'
+                    ? 'bg-white/90 text-[#1c1d26] shadow-xs'
                     : 'text-[#5c6173] hover:text-[#1c1d26]'
                 }`}
               >
@@ -993,17 +1062,17 @@ export default function App() {
               </button>
             </div>
 
-            <div className="w-px h-5 bg-[#dce1ec] shrink-0" />
+            <div className="w-px h-3.5 bg-[#dce1ec]/80 shrink-0" />
 
             {/* Rig Animation Controls */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsPlaying((p) => !p)}
-                className="p-1.5 rounded-md bg-[#eceff5] text-[#1c1d26] hover:bg-[#dfe4ee]"
+                className="p-1 rounded bg-[#eceff5]/75 text-[#1c1d26] hover:bg-white/80"
                 title={isPlaying ? t('Pause Animation', 'Jeda Animasi') : t('Play Animation', 'Putar Animasi')}
               >
-                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
               </button>
               <select
                 value={activeSavedPoseId ? `saved:${activeSavedPoseId}` : animationId}
@@ -1018,7 +1087,7 @@ export default function App() {
                   }
                 }}
                 aria-label={t('Character Pose and Animation', 'Pose dan Animasi Karakter')}
-                className="px-2 py-1 text-[11px] font-medium bg-white border border-[#d6dce7] rounded-md text-[#1c1d26] focus:outline-none focus:border-[#2f2a48]"
+                className="px-1.5 py-0.5 text-[10px] font-medium bg-white/75 border border-[#d6dce7]/80 rounded text-[#1c1d26] focus:outline-none focus:border-[#2f2a48]"
               >
                 {savedPoses.length > 0 && (
                   <optgroup label={t('Saved Poses', 'Pose Tersimpan')}>
@@ -1048,7 +1117,7 @@ export default function App() {
                 value={animSpeed}
                 onChange={(e) => setAnimSpeed(parseFloat(e.target.value))}
                 aria-label={t('Animation Speed', 'Kecepatan Animasi')}
-                className="px-1.5 py-1 text-[11px] font-mono-tabular bg-white border border-[#d6dce7] rounded-md text-[#484d5e]"
+                className="px-1 py-0.5 text-[10px] font-mono-tabular bg-white/75 border border-[#d6dce7]/80 rounded text-[#484d5e]"
               >
                 <option value={0.5}>0.5x</option>
                 <option value={1.0}>1.0x</option>
@@ -1056,79 +1125,79 @@ export default function App() {
               </select>
             </div>
 
-            <div className="w-px h-5 bg-[#dce1ec] shrink-0" />
+            <div className="w-px h-3.5 bg-[#dce1ec]/80 shrink-0" />
 
             {/* Studio Toggles */}
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowJointView((v) => !v)}
-                className={`px-2 py-1.5 rounded-md transition-colors flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
+                className={`px-1.5 py-0.5 rounded transition-colors flex items-center gap-1 text-[10px] font-medium whitespace-nowrap ${
                   showJointView
-                    ? 'bg-[#2f2a48] text-white'
-                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                    ? 'bg-[#2f2a48]/90 text-white'
+                    : 'text-[#4f5466] hover:bg-white/60'
                 }`}
                 title={t('View Joint: Stickman Dummy 13 Skeleton & Joint Dots', 'Lihat Sendi: Kerangka Stickman Dummy 13 & Titik Sendi')}
               >
-                <Accessibility className="w-3.5 h-3.5" />
+                <Accessibility className="w-3 h-3" />
                 {t('View Joint', 'Lihat Sendi')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowSkeleton((s) => !s)}
-                className={`p-1.5 rounded-md transition-colors ${
+                className={`p-1 rounded transition-colors ${
                   showSkeleton
-                    ? 'bg-[#2f2a48] text-white'
-                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                    ? 'bg-[#2f2a48]/90 text-white'
+                    : 'text-[#4f5466] hover:bg-white/60'
                 }`}
                 title={t('Toggle Humanoid Skeleton Lines', 'Tampilkan Garis Tulang Humanoid')}
               >
-                <Bone className="w-3.5 h-3.5" />
+                <Bone className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => setShowGrid((g) => !g)}
-                className={`p-1.5 rounded-md transition-colors ${
-                  showGrid ? 'bg-[#2f2a48] text-white' : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                className={`p-1 rounded transition-colors ${
+                  showGrid ? 'bg-[#2f2a48]/90 text-white' : 'text-[#4f5466] hover:bg-white/60'
                 }`}
                 title={t('Toggle Studio Floor Grid', 'Tampilkan Grid Lantai Studio')}
               >
-                <Grid3X3 className="w-3.5 h-3.5" />
+                <Grid3X3 className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => setTurntableSpin((s) => !s)}
-                className={`p-1.5 rounded-md transition-colors ${
+                className={`p-1 rounded transition-colors ${
                   turntableSpin
-                    ? 'bg-[#2f2a48] text-white'
-                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                    ? 'bg-[#2f2a48]/90 text-white'
+                    : 'text-[#4f5466] hover:bg-white/60'
                 }`}
                 title={t('Toggle 360° Turntable Spin', 'Putar Otomatis 360°')}
               >
-                <RotateCw className="w-3.5 h-3.5" />
+                <RotateCw className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => setShowReference((r) => !r)}
-                className={`p-1.5 rounded-md transition-colors ${
+                className={`p-1 rounded transition-colors ${
                   showReference
-                    ? 'bg-[#2f2a48] text-white'
-                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                    ? 'bg-[#2f2a48]/90 text-white'
+                    : 'text-[#4f5466] hover:bg-white/60'
                 }`}
                 title={t('Toggle Reference Sheet Compare', 'Bandingkan Lembar Referensi')}
               >
-                <ImageIcon className="w-3.5 h-3.5" />
+                <ImageIcon className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => setInspectorOpen((o) => !o)}
-                className="p-1.5 rounded-md text-[#4f5466] hover:bg-[#e9edf5] transition-colors"
+                className="p-1 rounded text-[#4f5466] hover:bg-white/60 transition-colors"
                 title={inspectorOpen ? t('Hide Inspector (H)', 'Sembunyikan Panel (H)') : t('Show Inspector (H)', 'Tampilkan Panel (H)')}
               >
                 {inspectorOpen ? (
-                  <PanelRightClose className="w-3.5 h-3.5" />
+                  <PanelRightClose className="w-3 h-3" />
                 ) : (
-                  <PanelRightOpen className="w-3.5 h-3.5" />
+                  <PanelRightOpen className="w-3 h-3" />
                 )}
               </button>
             </div>

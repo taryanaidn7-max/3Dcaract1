@@ -9,6 +9,10 @@ import {
 } from './ref31HairSheetBuilder';
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const hash01 = (n: number) => {
+  const s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return s - Math.floor(s);
+};
 
 /**
  * Tiny crown-whorl origin point sitting cleanly on top of the head apex so
@@ -80,6 +84,7 @@ export function addApexDrapeLeaf(
     extraTailPts?: [number, number, number][];
     midLift?: number;
     tipFlare?: number;
+    twist?: number;
   },
 ): void {
   const delta = wrapAngle(thTip - thRoot);
@@ -114,11 +119,16 @@ export function addApexDrapeLeaf(
     const y2 = Math.max(yTip + 0.012, THREE.MathUtils.lerp(0.262, yTip, 0.46));
     const y3 = Math.max(yTip + 0.004, THREE.MathUtils.lerp(0.244, yTip, 0.76));
 
+    const r1 = rad + midLift * 0.55;
+    const r2 = rad + midLift + 0.0018;
+    const r3 = rad + Math.max(midLift + 0.0015, tipFlare * 0.50);
+    const rEnd = rad + tipFlare;
+
     pts.push(
-      skullPt(th1, Math.min(0.271, y1), rad + midLift * 0.55),
-      skullPt(th2, Math.min(0.252, y2), rad + midLift + 0.002),
-      skullPt(th3, Math.min(0.228, y3), rad + midLift + 0.001),
-      skullPt(thEnd, yTip, rad + tipFlare),
+      skullPt(th1, Math.min(0.271, y1), r1),
+      skullPt(th2, Math.min(0.252, y2), r2),
+      skullPt(th3, Math.min(0.228, y3), r3),
+      skullPt(thEnd, yTip, rEnd),
     );
   }
 
@@ -129,19 +139,20 @@ export function addApexDrapeLeaf(
     name,
     {
       points: pts,
-      wRoot: opts?.wRoot ?? 0.0145,
-      wBelly: opts?.wBelly ?? 0.0255,
-      wTip: opts?.wTip ?? 0.0004,
+      wRoot: opts?.wRoot ?? 0.0135,
+      wBelly: opts?.wBelly ?? 0.0205,
+      wTip: opts?.wTip ?? 0.00045,
       tRoot: opts?.tRoot ?? 0.0022,
-      tBelly: opts?.tBelly ?? 0.0028,
-      tTip: opts?.tTip ?? 0.00025,
-      bellyPos: opts?.bellyPos ?? 0.44,
-      tipExp: opts?.tipExp ?? 1.38,
+      tBelly: opts?.tBelly ?? 0.0027,
+      tTip: opts?.tTip ?? 0.00028,
+      bellyPos: opts?.bellyPos ?? 0.42,
+      tipExp: opts?.tipExp ?? 1.26,
       outStart: [Math.sin(thRoot) * 0.55, 0.82, Math.cos(thRoot) * 0.55],
-      outEnd: [Math.sin(midTh) * 0.96, 0.14, Math.cos(midTh) * 0.96],
+      outEnd: [Math.sin(midTh) * 0.96, 0.16, Math.cos(midTh) * 0.96],
       edgePinch: opts?.edgePinch ?? 0.72,
-      outerRidge: opts?.outerRidge ?? 0.24,
-      innerFlatten: opts?.innerFlatten ?? 0.76,
+      outerRidge: opts?.outerRidge ?? 0.26,
+      innerFlatten: opts?.innerFlatten ?? 0.74,
+      twist: opts?.twist ?? 0,
       rootTuck: true,
       lengthSegments: opts?.lengthSegments ?? 24,
       radialSegments: opts?.radialSegments ?? 14,
@@ -203,96 +214,119 @@ export function addApexShortCanopy(
     });
   }
 
-  // Tier 1 (Full Inner Canopy): 20 wide flat leaves from apex ALL the way to ears & nape!
-  const t1Count = 20;
+  // Tier 1 (Full Inner Canopy): 24 slimmer staggered locks with subtly lifted tips (no flat scale wall!)
+  const t1Count = 24;
   for (let i = 0; i < t1Count; i++) {
     const u = i / (t1Count - 1);
-    const thTip = wrapAngle(arcStart + u * arcSpan);
+    const rA = hash01(201 + i * 17);
+    const rB = hash01(311 + i * 23);
+    const thTip = wrapAngle(arcStart + u * arcSpan + (rA - 0.5) * 0.045);
     const sideBias = Math.abs(Math.sin(thTip));
     const sweep = (0.14 + (1 - sideBias) * 0.08) * sweepSign;
     const thRoot = wrapAngle(thTip - sweep * (Math.cos(thTip) > 0.35 ? 0.5 : 1.0));
-    const yTip = earAndNapeTipY(thTip, sideBias > 0.65 ? sideDrop : napeDrop, clearEars) + (i % 2 === 0 ? -0.003 : 0.003);
+    const yTip =
+      earAndNapeTipY(thTip, sideBias > 0.65 ? sideDrop : napeDrop, clearEars) +
+      (rB - 0.5) * 0.013 +
+      (i % 2 === 0 ? -0.004 : 0.004);
     addApexDrapeLeaf(slot, mat, `${prefix}_ApexT1_${i}`, volume, thRoot, thTip, yTip, {
       apexRadius: 0.007,
       apexY: 0.0005,
       apexCenterZ: apexZ,
       radOffset: 0.0036,
-      wRoot: 0.010,
-      wBelly: 0.0245, // wide overlapping flat leaf coverage — ZERO gaps!
-      tRoot: 0.0022,
-      tBelly: 0.0026,
-      bellyPos: 0.48,
-      midLift: 0.003,
-      tipFlare: 0.0012,
+      wRoot: 0.0095,
+      wBelly: 0.0178,
+      wTip: 0.0005,
+      tRoot: 0.0021,
+      tBelly: 0.0025,
+      bellyPos: 0.42,
+      tipExp: 1.24,
+      midLift: 0.0028,
+      tipFlare: 0.0056 + rA * 0.0046,
+      twist: (i % 2 === 0 ? 1 : -1) * 0.09,
     });
   }
 
-  // Tier 2 (Mid Layered Shingles): 16 staggered wide flat leaves from apex tapering halfway down!
-  const t2Count = 16;
+  // Tier 2 (Mid Layered Strands): 20 slimmer locks with organic varied lengths & gently flared tips
+  const t2Count = 20;
   for (let i = 0; i < t2Count; i++) {
     const u = (i + 0.5) / t2Count;
-    const thTip = wrapAngle(arcStart + 0.04 + u * (arcSpan - 0.08));
+    const rA = hash01(409 + i * 29);
+    const rB = hash01(521 + i * 31);
+    const thTip = wrapAngle(arcStart + 0.03 + u * (arcSpan - 0.06) + (rA - 0.5) * 0.06);
     const sideBias = Math.abs(Math.sin(thTip));
     const sweep = (0.20 + (1 - sideBias) * 0.08) * sweepSign;
     const thRoot = wrapAngle(thTip - sweep);
-    const yBase = earAndNapeTipY(thTip, 0.050 + (sideBias > 0.65 ? sideDrop : napeDrop) * 0.6, clearEars);
-    const yTip = yBase + (i % 2 === 0 ? -0.004 : 0.004);
+    const yBase = earAndNapeTipY(thTip, 0.046 + (sideBias > 0.65 ? sideDrop : napeDrop) * 0.6, clearEars);
+    const yTip = yBase + (rB - 0.5) * 0.024 + (i % 2 === 0 ? -0.006 : 0.006);
     addApexDrapeLeaf(slot, mat, `${prefix}_ApexT2_${i}`, volume, thRoot, thTip, yTip, {
       apexRadius: 0.010,
       apexY: 0.0028,
       apexCenterZ: apexZ,
-      radOffset: 0.0064,
-      wRoot: 0.0095,
-      wBelly: 0.0215,
+      radOffset: 0.0062,
+      wRoot: 0.009,
+      wBelly: 0.0158,
+      wTip: 0.0005,
       tRoot: 0.0020,
-      tBelly: 0.0025,
-      bellyPos: 0.42,
-      midLift: 0.0042,
-      tipFlare: 0.0030,
+      tBelly: 0.0024,
+      bellyPos: 0.38,
+      tipExp: 1.22,
+      midLift: 0.0038,
+      tipFlare: 0.0084 + rA * 0.0058,
+      twist: (i % 2 === 0 ? -1 : 1) * 0.12,
     });
   }
 
-  // Tier 3 (Upper Sculpted Leaf Crown): 12 shorter feathered overlapping leaves framing upper dome!
+  // Tier 3 (Upper Sculpted Lock Crown): 16 airy upper locks with softly opened tips
   if (cfg?.includeTopLayer !== false) {
-    const t3Count = 12;
+    const t3Count = 16;
     for (let i = 0; i < t3Count; i++) {
       const u = (i + 0.5) / t3Count;
-      const thTip = wrapAngle(arcStart + 0.08 + u * (arcSpan - 0.16));
-      const thRoot = wrapAngle(thTip - 0.24 * sweepSign);
-      const yTip = 0.178 + Math.sin(u * Math.PI) * 0.010 + (i % 2 === 0 ? -0.006 : 0.006);
+      const rA = hash01(619 + i * 37);
+      const rB = hash01(733 + i * 41);
+      const thTip = wrapAngle(arcStart + 0.06 + u * (arcSpan - 0.12) + (rA - 0.5) * 0.06);
+      const thRoot = wrapAngle(thTip - 0.22 * sweepSign);
+      const yTip = 0.172 + Math.sin(u * Math.PI) * 0.012 + (rB - 0.5) * 0.026 + (i % 2 === 0 ? -0.006 : 0.006);
       addApexDrapeLeaf(slot, mat, `${prefix}_ApexT3_${i}`, volume, thRoot, thTip, yTip, {
-        apexRadius: 0.013,
-        apexY: 0.0048,
+        apexRadius: 0.012,
+        apexY: 0.0046,
         apexCenterZ: apexZ,
-        radOffset: 0.0092,
-        wRoot: 0.009,
-        wBelly: 0.0190,
+        radOffset: 0.0088,
+        wRoot: 0.0085,
+        wBelly: 0.0144,
+        wTip: 0.0005,
         tRoot: 0.0019,
-        tBelly: 0.0024,
-        bellyPos: 0.38,
-        midLift: 0.0055,
-        tipFlare: 0.0048,
+        tBelly: 0.0023,
+        bellyPos: 0.36,
+        tipExp: 1.22,
+        midLift: 0.0046,
+        tipFlare: 0.0102 + rA * 0.0060,
+        twist: (i % 2 === 0 ? 1 : -1) * 0.14,
       });
     }
   }
 
-  // Small subtle crown whorl rosette cap sealing the very center apex point neatly
-  const whorlLeaves = 10;
+  // Subtle crown whorl locks sealing the very center apex cleanly while keeping tips airy
+  const whorlLeaves = 11;
   for (let i = 0; i < whorlLeaves; i++) {
+    const rA = hash01(827 + i * 43);
+    const rB = hash01(941 + i * 47);
     const a = (i / whorlLeaves) * Math.PI * 2;
-    const thTip = wrapAngle(a + 0.24 * sweepSign);
-    addApexDrapeLeaf(slot, mat, `${prefix}_Whorl_${i}`, volume, a, thTip, 0.226, {
+    const thTip = wrapAngle(a + 0.24 * sweepSign + (rA - 0.5) * 0.07);
+    addApexDrapeLeaf(slot, mat, `${prefix}_Whorl_${i}`, volume, a, thTip, 0.222 + (rB - 0.5) * 0.018, {
       apexRadius: 0.003,
       apexY: 0.0062,
       apexCenterZ: apexZ,
-      radOffset: 0.0102,
-      wRoot: 0.013,
-      wBelly: 0.0205,
+      radOffset: 0.0098,
+      wRoot: 0.010,
+      wBelly: 0.0140,
+      wTip: 0.0005,
       tRoot: 0.0019,
-      tBelly: 0.0023,
-      bellyPos: 0.36,
-      midLift: 0.0046,
-      tipFlare: 0.0035,
+      tBelly: 0.0022,
+      bellyPos: 0.34,
+      tipExp: 1.20,
+      midLift: 0.0042,
+      tipFlare: 0.0085 + rA * 0.0048,
+      twist: (i % 2 === 0 ? -1 : 1) * 0.11,
       lengthSegments: 16,
       radialSegments: 12,
     });
@@ -697,31 +731,34 @@ function buildRef34LongLayeredFeather(slot: THREE.Group, hair: HairConfig, mats:
     });
   }
 
-  // Tier 3: Upper Crown Short Layered Feathers (12 leaves draping smoothly from apex down to shoulders/nape)
-  const upperCount = 12;
+  // Tier 3: Upper Crown Short Layered Feathers (14 locks with softly flared tips)
+  const upperCount = 14;
   for (let i = 0; i < upperCount; i++) {
     const u = (i + 0.5) / upperCount;
-    const th = wrapAngle(0.96 + u * (Math.PI * 2 - 1.92));
-    const yTip = hDrop(0.116 + Math.sin(u * Math.PI) * 0.016 + (i % 2 === 0 ? -0.012 : 0.012));
+    const rA = hash01(1213 + i * 19);
+    const th = wrapAngle(0.94 + u * (Math.PI * 2 - 1.88));
+    const yTip = hDrop(0.112 + Math.sin(u * Math.PI) * 0.016 + (rA - 0.5) * 0.022);
     addApexDrapeLeaf(slot, mat, `Ref34_CrownT3_${i}`, v, th, th, yTip, {
       apexRadius: 0.014,
       apexY: 0.0050,
       radOffset: 0.0102,
-      wRoot: 0.0095,
-      wBelly: 0.020,
+      wRoot: 0.009,
+      wBelly: 0.016,
       tRoot: 0.0020,
       tBelly: 0.0024,
-      bellyPos: 0.40,
-      midLift: 0.0055,
-      tipFlare: 0.0060,
+      bellyPos: 0.38,
+      midLift: 0.0052,
+      tipFlare: 0.0105 + rA * 0.0055,
+      twist: (i % 2 === 0 ? 1 : -1) * 0.12,
     });
   }
 
-  // Crown apex whorl seal (8 overlapping small top petals covering exact center vertex!)
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    addApexDrapeLeaf(slot, mat, `Ref34_Whorl_${i}`, v, a, a, 0.228, {
-      apexRadius: 0.003, apexY: 0.0062, radOffset: 0.0110, wRoot: 0.009, wBelly: 0.016, tBelly: 0.0022, midLift: 0.0048, tipFlare: 0.004, lengthSegments: 16,
+  // Crown apex whorl seal (10 staggered airy top strands lifting slightly at tips)
+  for (let i = 0; i < 10; i++) {
+    const rA = hash01(1319 + i * 29);
+    const a = (i / 10) * Math.PI * 2;
+    addApexDrapeLeaf(slot, mat, `Ref34_Whorl_${i}`, v, a, a, 0.224 + (rA - 0.5) * 0.016, {
+      apexRadius: 0.003, apexY: 0.0062, radOffset: 0.0106, wRoot: 0.0085, wBelly: 0.0135, tBelly: 0.0022, midLift: 0.0044, tipFlare: 0.0085 + rA * 0.0045, twist: (i % 2 === 0 ? -1 : 1) * 0.10, lengthSegments: 16,
     });
   }
 }
@@ -980,22 +1017,24 @@ function buildRef39HeavyCurtainBob(slot: THREE.Group, hair: HairConfig, mats: Ch
     });
   }
 
-  // Tier 2: Upper Layered Crown Shingles (14 staggered leaves from apex tapering cleanly into bob silhouette!)
-  const upperBob = 14;
+  // Tier 2: Upper Layered Crown Locks (16 staggered locks with softly opened tips)
+  const upperBob = 16;
   for (let i = 0; i < upperBob; i++) {
     const u = (i + 0.5) / upperBob;
-    const th = wrapAngle(0.92 + u * (Math.PI * 2 - 1.84));
-    const yTip = drop(0.106 + Math.sin(u * Math.PI) * 0.014 + (i % 2 === 0 ? -0.008 : 0.008));
+    const rA = hash01(1427 + i * 23);
+    const th = wrapAngle(0.90 + u * (Math.PI * 2 - 1.80));
+    const yTip = drop(0.104 + Math.sin(u * Math.PI) * 0.014 + (rA - 0.5) * 0.022);
     addApexDrapeLeaf(slot, mat, `Ref39_BobT2_${i}`, v, th, th, yTip, {
-      apexRadius: 0.011, apexY: 0.0032, radOffset: 0.0076, wRoot: 0.0095, wBelly: 0.022, wTip: 0.0018, tBelly: 0.0024, bellyPos: 0.44, midLift: 0.0048, tipFlare: 0.0045,
+      apexRadius: 0.011, apexY: 0.0032, radOffset: 0.0076, wRoot: 0.009, wBelly: 0.0175, wTip: 0.0014, tBelly: 0.0024, bellyPos: 0.40, midLift: 0.0046, tipFlare: 0.0095 + rA * 0.0055, twist: (i % 2 === 0 ? 1 : -1) * 0.11,
     });
   }
 
-  // Crown apex whorl seal (8 overlapping small top petals covering exact center vertex!)
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    addApexDrapeLeaf(slot, mat, `Ref39_Whorl_${i}`, v, a, a, 0.228, {
-      apexRadius: 0.003, apexY: 0.0060, radOffset: 0.0102, wRoot: 0.009, wBelly: 0.016, tBelly: 0.0022, midLift: 0.0046, tipFlare: 0.0038, lengthSegments: 16,
+  // Crown apex whorl seal (10 staggered airy top strands)
+  for (let i = 0; i < 10; i++) {
+    const rA = hash01(1511 + i * 31);
+    const a = (i / 10) * Math.PI * 2;
+    addApexDrapeLeaf(slot, mat, `Ref39_Whorl_${i}`, v, a, a, 0.224 + (rA - 0.5) * 0.016, {
+      apexRadius: 0.003, apexY: 0.0060, radOffset: 0.0102, wRoot: 0.0085, wBelly: 0.0135, tBelly: 0.0022, midLift: 0.0044, tipFlare: 0.0085 + rA * 0.0045, twist: (i % 2 === 0 ? -1 : 1) * 0.10, lengthSegments: 16,
     });
   }
 }

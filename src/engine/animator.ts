@@ -503,6 +503,65 @@ function computePoseTargets(
     p.hairBackRot = [0.42 + bounce * 0.18, -sw * 0.12, -sw * 0.10];
     p.hairSideLRot = [0.18 + bounce * 0.10, 0, -sw * 0.08];
     p.hairSideRRot = [0.18 + bounce * 0.10, 0, -sw * 0.08];
+  } else if (animId === 'crouching' || animId === 'crouch_walking') {
+    const isWalk = animId === 'crouch_walking';
+    const breath = s(time * 2.0);
+    const w = time * 4.4;
+    const sw = isWalk ? s(w) : 0;
+    const bob = isWalk ? Math.abs(c(w)) * 0.022 : breath * 0.004;
+
+    p.hipsPosY = rig.baseHipsY - 0.328 + bob;
+    p.hipsPosZ = isWalk ? 0.02 : 0;
+    p.hipsRot = [0.06, sw * 0.08, sw * 0.03];
+    p.spineRot = [0.22, -sw * 0.05, 0];
+    p.chestRot = [0.16 + breath * 0.015, -sw * 0.05, 0];
+    p.neckRot = [-0.14, 0, 0];
+    p.headRot = [-0.22, sw * 0.04, 0];
+
+    p.lUpperArmRot = [-0.42 - sw * 0.20, 0.12, 0.26];
+    p.rUpperArmRot = [-0.42 + sw * 0.20, -0.12, -0.26];
+    p.lLowerArmRot = [-0.72, 0, -0.18];
+    p.rLowerArmRot = [-0.72, 0, 0.18];
+    p.lFingersRot = [0, 0, -0.24];
+    p.rFingersRot = [0, 0, 0.24];
+
+    p.lUpperLegRot = [-1.20 + sw * 0.26, -0.16, 0.15];
+    p.rUpperLegRot = [-1.20 - sw * 0.26, 0.16, -0.15];
+    p.lLowerLegRot = [1.84 - Math.max(0, sw) * 0.24, 0, 0];
+    p.rLowerLegRot = [1.84 - Math.max(0, -sw) * 0.24, 0, 0];
+    p.lFootRot = [-0.52 + sw * 0.12, 0, -0.08];
+    p.rFootRot = [-0.52 - sw * 0.12, 0, 0.08];
+    p.lToeRot = [-0.10, 0, 0];
+    p.rToeRot = [-0.10, 0, 0];
+
+    p.hairBackRot = [0.14 + bob * 1.2, -sw * 0.06, -sw * 0.05];
+    p.hairSideLRot = [0.06, 0, -sw * 0.04];
+    p.hairSideRRot = [0.06, 0, -sw * 0.04];
+  } else if (animId === 'sitting_floor') {
+    const breath = s(time * 1.85);
+    p.hipsPosY = rig.baseHipsY - 0.695 + breath * 0.002;
+    p.hipsRot = [-0.08, 0, 0];
+    p.spineRot = [0.08, 0, 0];
+    p.chestRot = [0.05 + breath * 0.015, 0, 0];
+    p.headRot = [0.02, s(time * 0.6) * 0.07, s(time * 0.45) * 0.03];
+
+    p.lUpperArmRot = [-0.20, 0.08, 0.34];
+    p.rUpperArmRot = [-0.20, -0.08, -0.34];
+    p.lLowerArmRot = [-0.46, 0, -0.14];
+    p.rLowerArmRot = [-0.46, 0, 0.14];
+    p.lFingersRot = [0, 0, -0.18];
+    p.rFingersRot = [0, 0, 0.18];
+
+    p.lUpperLegRot = [-1.48, -0.22, 0.18];
+    p.rUpperLegRot = [-1.48, 0.22, -0.18];
+    p.lLowerLegRot = [0.34, 0, 0];
+    p.rLowerLegRot = [0.34, 0, 0];
+    p.lFootRot = [0.22, 0, -0.06];
+    p.rFootRot = [0.22, 0, 0.06];
+
+    p.hairBackRot = [0.06 + breath * 0.014, 0, 0];
+    p.hairSideLRot = [0.02, 0, 0];
+    p.hairSideRRot = [0.02, 0, 0];
   } else if (animId === 'jumping') {
     const cycle = (time * 1.35) % 1;
     if (cycle < 0.22) {
@@ -1416,8 +1475,25 @@ export function updateRigAnimation(
   jointOverrides?: JointPoseOverrides,
   hipsOffsetY = 0,
   skipJointId?: ArticulatedJointId | null,
+  isCarrying = false,
 ): void {
   const p = computePoseTargets(rig, animId, time);
+
+  if (isCarrying) {
+    // Two-handed carry posture cradling an item cleanly in front of torso
+    p.lShoulderRot = [0.06, 0.06, 0.02];
+    p.rShoulderRot = [0.06, -0.06, -0.02];
+    p.lUpperArmRot = [-0.62, 0.16, 0.24];
+    p.rUpperArmRot = [-0.62, -0.16, -0.24];
+    p.lLowerArmRot = [-0.92, 0, -0.32];
+    p.rLowerArmRot = [-0.92, 0, 0.32];
+    p.lHandRot = [0.08, 0.28, -0.16];
+    p.rHandRot = [0.08, -0.28, 0.16];
+    p.lFingersRot = [0, 0, -0.34];
+    p.rFingersRot = [0, 0, 0.34];
+    p.lFingersMidRot = [0, 0, -0.26];
+    p.rFingersMidRot = [0, 0, 0.26];
+  }
 
   // Smooth exponential damping onto every bone (snappier response for martial arts & manual posing!)
   const effBlend =

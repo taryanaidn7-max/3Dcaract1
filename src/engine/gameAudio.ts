@@ -1,4 +1,9 @@
 let audioCtx: AudioContext | null = null;
+let masterVolume = 0.85;
+
+export function setMasterAudioVolume(vol: number): void {
+  masterVolume = Math.max(0, Math.min(1, vol));
+}
 
 function ensureContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -14,7 +19,7 @@ function ensureContext(): AudioContext | null {
 }
 
 export function playSoftClick(enabled: boolean): void {
-  if (!enabled) return;
+  if (!enabled || masterVolume <= 0.01) return;
   const ctx = ensureContext();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -23,7 +28,7 @@ export function playSoftClick(enabled: boolean): void {
   osc.type = 'triangle';
   osc.frequency.setValueAtTime(520, now);
   osc.frequency.exponentialRampToValueAtTime(260, now + 0.045);
-  gain.gain.setValueAtTime(0.08, now);
+  gain.gain.setValueAtTime(0.085 * masterVolume, now);
   gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -32,7 +37,7 @@ export function playSoftClick(enabled: boolean): void {
 }
 
 export function playLampSwitch(enabled: boolean, on: boolean): void {
-  if (!enabled) return;
+  if (!enabled || masterVolume <= 0.01) return;
   const ctx = ensureContext();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -41,7 +46,7 @@ export function playLampSwitch(enabled: boolean, on: boolean): void {
   osc.type = 'sine';
   osc.frequency.setValueAtTime(on ? 680 : 420, now);
   osc.frequency.exponentialRampToValueAtTime(on ? 880 : 280, now + 0.06);
-  gain.gain.setValueAtTime(0.07, now);
+  gain.gain.setValueAtTime(0.075 * masterVolume, now);
   gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -50,7 +55,7 @@ export function playLampSwitch(enabled: boolean, on: boolean): void {
 }
 
 export function playCozyChime(enabled: boolean, isNight = false): void {
-  if (!enabled) return;
+  if (!enabled || masterVolume <= 0.01) return;
   const ctx = ensureContext();
   if (!ctx) return;
   const notes = isNight ? [392.0, 493.88, 587.33] : [523.25, 659.25, 783.99];
@@ -62,7 +67,7 @@ export function playCozyChime(enabled: boolean, isNight = false): void {
     const start = now + idx * 0.075;
     osc.frequency.setValueAtTime(freq, start);
     gain.gain.setValueAtTime(0.001, start);
-    gain.gain.linearRampToValueAtTime(0.055, start + 0.02);
+    gain.gain.linearRampToValueAtTime(0.06 * masterVolume, start + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, start + 0.45);
     osc.connect(gain);
     gain.connect(ctx.destination);
