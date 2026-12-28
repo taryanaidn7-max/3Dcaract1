@@ -1,0 +1,941 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import {
+  Accessibility,
+  Bone,
+  Camera,
+  Download,
+  Grid3X3,
+  Image as ImageIcon,
+  PanelRightClose,
+  PanelRightOpen,
+  Pause,
+  Play,
+  RotateCw,
+  X,
+} from 'lucide-react';
+import {
+  AnimationId,
+  ArticulatedJointId,
+  AssetManifestItem,
+  BoneAttachTarget,
+  CameraViewId,
+  CharacterConfig,
+  CustomGLBAttachment,
+  JointPoseOverrides,
+  JointRotationTuple,
+  JointViewMode,
+  ModularSlotCategory,
+  ProjectionMode,
+  SavedCharacterEntry,
+} from './types/character';
+import { createReferenceCharacter } from './data/presets';
+import { getAutoMatchedClothing } from './data/wardrobeCatalog';
+import { Viewport3D, Viewport3DHandle } from './components/Viewport3D';
+import {
+  AssetsLibraryPanel,
+  BodyFacePanel,
+  HairPanel,
+  MaterialsPanel,
+  WardrobePanel,
+} from './components/InspectorPanels';
+import { MeshEditorWorkspace } from './components/MeshEditorWorkspace';
+import { exportCharacterJSON, getDefaultGLBOffset, loadGLBFromFile } from './engine/exporters';
+import { createDefaultCustomGLBMaterial } from './engine/glbMaterials';
+import { useLanguage } from './i18n/LanguageContext';
+
+type StudioTabId = 'body_face' | 'hair' | 'wardrobe' | 'materials' | 'assets' | 'mesh_editor';
+
+const STORAGE_KEY = 'atelier_doll_3d_saved_characters_v1';
+
+const REFERENCE_SHEETS = [
+  {
+    id: 'front',
+    label: 'Front',
+    src: '/assets/aistudio/Gemini_Generated_Image_r2hvonr2hvonr2hv_a64c651f.jpeg',
+  },
+  {
+    id: 'side',
+    label: 'Side',
+    src: '/assets/aistudio/image_27d822d7.png',
+  },
+  {
+    id: 'head',
+    label: 'Head',
+    src: '/assets/aistudio/image_a9f6a89d.png',
+  },
+  {
+    id: 'hands',
+    label: 'Hands',
+    src: '/assets/aistudio/image_528d464c.png',
+  },
+  {
+    id: 'hair',
+    label: 'Hair',
+    src: '/assets/aistudio/Gemini_Generated_Image_a5sfxra5sfxra5sf_97b1b059.jpeg',
+  },
+  {
+    id: 'body',
+    label: 'Body',
+    src: '/assets/aistudio/Gemini_Generated_Image_hznqeghznqeghznq_47f7a94b.jpeg',
+  },
+  {
+    id: 'male',
+    label: 'Male',
+    src: '/assets/aistudio/Gemini_Generated_Image_xbcyl9xbcyl9xbcy_695b0e5f.jpeg',
+  },
+];
+
+function loadSavedCharacters(): SavedCharacterEntry[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function App() {
+  const { lang, setLang, t } = useLanguage();
+  const viewportRef = useRef<Viewport3DHandle | null>(null);
+
+  const [config, setConfig] = useState<CharacterConfig>(() => {
+    const base = createReferenceCharacter();
+    return {
+      ...base,
+      hair: {
+        ...base.hair,
+        frontStyle: 'ref_31_asym_swept_spikes',
+        leftSideStyle: 'none',
+        rightSideStyle: 'none',
+        backStyle: 'none',
+        topStyle: 'none',
+        accessoryStyle: 'none',
+      },
+      materials: {
+        ...base.materials,
+        hairColor: '#e8edf2',
+        hairGradientColor: '#b8c1cc',
+        hairHighlightColor: '#ffffff',
+      },
+    };
+  });
+  const [activeTab, setActiveTab] = useState<StudioTabId>('hair');
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+
+  // Viewport & Animation state
+  const [animationId, setAnimationId] = useState<AnimationId>('idle');
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [animSpeed, setAnimSpeed] = useState<number>(1.0);
+  const [projection, setProjection] = useState<ProjectionMode>('perspective');
+  const [activeCamera, setActiveCamera] = useState<CameraViewId>('face');
+  const [showSkeleton, setShowSkeleton] = useState<boolean>(false);
+  const [showJointView, setShowJointView] = useState<boolean>(false);
+  const [jointViewMode, setJointViewMode] = useState<JointViewMode>('overlay');
+  const [selectedJoint, setSelectedJoint] = useState<ArticulatedJointId | null>('UpperChest');
+  const [jointOverrides, setJointOverrides] = useState<JointPoseOverrides>({});
+  const [requestedBodySubTab, setRequestedBodySubTab] = useState<'body' | 'face' | 'poses' | 'modules' | null>(null);
+  const [showGrid, setShowGrid] = useState<boolean>(true);
+  const [turntableSpin, setTurntableSpin] = useState<boolean>(false);
+
+  const handleSelectJointFrom3D = useCallback((joint: ArticulatedJointId | null) => {
+    setSelectedJoint(joint);
+    if (joint) {
+      setActiveTab('body_face');
+      setRequestedBodySubTab('poses');
+      setInspectorOpen(true);
+    }
+  }, []);
+
+  const handleUpdateJointOverride = useCallback(
+    (joint: ArticulatedJointId, rot: JointRotationTuple) => {
+      setJointOverrides((prev) => ({ ...prev, [joint]: rot }));
+    },
+    [],
+  );
+
+  const handleResetJoint = useCallback((joint: ArticulatedJointId) => {
+    setJointOverrides((prev) => {
+      const next = { ...prev };
+      delete next[joint];
+      return next;
+    });
+  }, []);
+
+  const handleResetAllJoints = useCallback(() => {
+    setJointOverrides({});
+  }, []);
+
+  const clearRequestedBodySubTab = useCallback(() => {
+    setRequestedBodySubTab(null);
+  }, []);
+
+  // Reference Compare overlay
+  const [showReference, setShowReference] = useState<boolean>(false);
+  const [refSheetIdx, setRefSheetIdx] = useState<number>(0);
+
+  // Persistence & Custom GLB state
+  const [savedCharacters, setSavedCharacters] = useState<SavedCharacterEntry[]>(() =>
+    loadSavedCharacters(),
+  );
+  const [customAttachments, setCustomAttachments] = useState<CustomGLBAttachment[]>([]);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showNotice = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2800);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Keyboard shortcut 'H' to collapse/expand inspector drawer for Zen inspection
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.key.toLowerCase() === 'h') {
+        setInspectorOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const persistSaved = (next: SavedCharacterEntry[]) => {
+    setSavedCharacters(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      showNotice(t('Storage quota reached; export JSON to keep backups.', 'Kapasitas penyimpanan penuh; ekspor JSON untuk cadangan.'));
+    }
+  };
+
+  const handleCameraPreset = (view: CameraViewId) => {
+    setActiveCamera(view);
+    viewportRef.current?.setCameraView(view);
+  };
+
+  const handleSaveCharacter = () => {
+    const thumb = viewportRef.current?.captureThumbnail() || '';
+    const now = new Date().toISOString();
+    const id = `saved-${Date.now()}`;
+    const entry: SavedCharacterEntry = {
+      id,
+      name: config.name.trim() || t('Untitled Anime Doll', 'Karakter Tanpa Nama'),
+      updatedAt: now,
+      thumbnail: thumb,
+      config: { ...config, id, updatedAt: now },
+    };
+    persistSaved([entry, ...savedCharacters]);
+    showNotice(t(`Saved "${entry.name}" to library.`, `Menyimpan "${entry.name}" ke pustaka.`));
+  };
+
+  const handleDuplicateCharacter = (entry: SavedCharacterEntry) => {
+    const now = new Date().toISOString();
+    const copySuffix = t('(Copy)', '(Salinan)');
+    const dup: SavedCharacterEntry = {
+      ...entry,
+      id: `saved-${Date.now()}`,
+      name: `${entry.name} ${copySuffix}`,
+      updatedAt: now,
+      config: { ...entry.config, id: `saved-${Date.now()}`, name: `${entry.name} ${copySuffix}`, updatedAt: now },
+    };
+    persistSaved([dup, ...savedCharacters]);
+    showNotice(t(`Duplicated "${entry.name}".`, `Menduplikasi "${entry.name}".`));
+  };
+
+  const handleDeleteSaved = (id: string) => {
+    persistSaved(savedCharacters.filter((e) => e.id !== id));
+    showNotice(t('Removed saved character.', 'Karakter tersimpan dihapus.'));
+  };
+
+  const handleLoadCharacter = (cfg: CharacterConfig) => {
+    setConfig({
+      ...createReferenceCharacter(),
+      ...cfg,
+      proportions: { ...createReferenceCharacter().proportions, ...cfg.proportions },
+      face: { ...createReferenceCharacter().face, ...cfg.face },
+      hair: { ...createReferenceCharacter().hair, ...cfg.hair },
+      clothing: { ...createReferenceCharacter().clothing, ...cfg.clothing },
+      materials: { ...createReferenceCharacter().materials, ...cfg.materials },
+      visibleModules: { ...createReferenceCharacter().visibleModules, ...cfg.visibleModules },
+    });
+    showNotice(t(`Loaded "${cfg.name}".`, `Memuat "${cfg.name}".`));
+  };
+
+  const handleImportCharacterJSON = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as CharacterConfig;
+      if (!parsed || typeof parsed !== 'object' || !parsed.face || !parsed.hair) {
+        showNotice(t('Invalid character JSON format.', 'Format JSON karakter tidak valid.'));
+        return;
+      }
+      handleLoadCharacter(parsed);
+    } catch {
+      showNotice(t('Could not read character JSON file.', 'Gagal membaca file JSON karakter.'));
+    }
+  };
+
+  const handleExportGLB = async () => {
+    if (!viewportRef.current || isExporting) return;
+    setIsExporting(true);
+    try {
+      await viewportRef.current.exportGLB();
+      showNotice(t(`Exported ${config.name}.glb`, `Berhasil ekspor ${config.name}.glb`));
+    } catch {
+      showNotice(t('GLB export failed. Please try again.', 'Ekspor GLB gagal. Silakan coba lagi.'));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportModularGLB = async () => {
+    if (!viewportRef.current || isExporting) return;
+    setIsExporting(true);
+    try {
+      await viewportRef.current.exportModularGLB();
+      showNotice(t('Exported modular GLB pack (.zip)', 'Berhasil ekspor paket GLB modular (.zip)'));
+    } catch {
+      showNotice(t('Modular GLB export failed.', 'Ekspor GLB modular gagal.'));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportPNG = (transparent: boolean) => {
+    viewportRef.current?.exportPNG(transparent);
+    showNotice(
+      transparent
+        ? t('Exported transparent PNG.', 'Berhasil ekspor PNG transparan.')
+        : t('Exported studio PNG.', 'Berhasil ekspor PNG studio.'),
+    );
+  };
+
+  const handleApplyManifestAsset = (item: AssetManifestItem) => {
+    if (!item.styleKey) return;
+    const key = item.styleKey;
+    setConfig((prev) => {
+      if (item.category === 'eyes') return { ...prev, face: { ...prev.face, eyeStyle: key as any } };
+      if (item.category === 'eyebrows') return { ...prev, face: { ...prev.face, eyebrowStyle: key as any } };
+      if (item.category === 'nose') return { ...prev, face: { ...prev.face, noseStyle: key as any } };
+      if (item.category === 'mouth') return { ...prev, face: { ...prev.face, mouthStyle: key as any } };
+      if (item.category === 'hair/front') return { ...prev, hair: { ...prev.hair, frontStyle: key as any } };
+      if (item.category === 'hair/side') {
+        return { ...prev, hair: { ...prev.hair, leftSideStyle: key as any, rightSideStyle: key as any } };
+      }
+      if (item.category === 'hair/back') return { ...prev, hair: { ...prev.hair, backStyle: key as any } };
+      if (item.category === 'hair/accessories') return { ...prev, hair: { ...prev.hair, accessoryStyle: key as any } };
+      if (item.category === 'clothes') {
+        return { ...prev, clothing: getAutoMatchedClothing(prev.clothing, key as any) };
+      }
+      if (item.category === 'pants') return { ...prev, clothing: { ...prev.clothing, bottomStyle: key as any } };
+      if (item.category === 'shoes') return { ...prev, clothing: { ...prev.clothing, shoeStyle: key as any } };
+      return prev;
+    });
+    showNotice(`Applied ${item.name}`);
+  };
+
+  const handleUploadCustomGLB = async (
+    file: File,
+    category: ModularSlotCategory,
+    boneTarget: BoneAttachTarget,
+  ) => {
+    try {
+      const group = await loadGLBFromFile(file, { category, boneTarget });
+      const defOffset = getDefaultGLBOffset(category, boneTarget);
+      const att: CustomGLBAttachment = {
+        id: `glb-${Date.now()}`,
+        name: file.name,
+        category,
+        boneTarget,
+        visible: true,
+        scale: 1.0,
+        offsetX: defOffset.offsetX,
+        offsetY: defOffset.offsetY,
+        offsetZ: defOffset.offsetZ,
+        rotX: 0,
+        rotY: 0,
+        rotZ: 0,
+        fileSizeBytes: file.size,
+        material: createDefaultCustomGLBMaterial(
+          config.materials.hairColor,
+          config.materials.hairGradientColor,
+          config.materials.hairHighlightColor,
+        ),
+      };
+      viewportRef.current?.mountImportedGLB(att, group);
+      setCustomAttachments((prev) => [att, ...prev]);
+      showNotice(`Mounted "${file.name}" on ${boneTarget} bone.`);
+    } catch {
+      showNotice('Failed to parse GLB file. Verify valid glTF 2.0 format.');
+    }
+  };
+
+  const handleUpdateAttachment = (id: string, patch: Partial<CustomGLBAttachment>) => {
+    setCustomAttachments((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    viewportRef.current?.removeImportedGLB(id);
+    setCustomAttachments((prev) => prev.filter((a) => a.id !== id));
+    showNotice('Removed custom GLB asset.');
+  };
+
+  const handleMountEditedMeshToCharacter = (
+    sceneGroup: THREE.Group,
+    fileName: string,
+    category: ModularSlotCategory,
+    boneTarget: BoneAttachTarget,
+  ) => {
+    const defOffset = getDefaultGLBOffset(category, boneTarget);
+    const att: CustomGLBAttachment = {
+      id: `edited-${Date.now()}`,
+      name: fileName,
+      category,
+      boneTarget,
+      visible: true,
+      scale: 1.0,
+      offsetX: defOffset.offsetX,
+      offsetY: defOffset.offsetY,
+      offsetZ: defOffset.offsetZ,
+      rotX: 0,
+      rotY: 0,
+      rotZ: 0,
+      fileSizeBytes: 0,
+      material: createDefaultCustomGLBMaterial(
+        config.materials.hairColor,
+        config.materials.hairGradientColor,
+        config.materials.hairHighlightColor,
+      ),
+    };
+    viewportRef.current?.mountImportedGLB(att, sceneGroup);
+    setCustomAttachments((prev) => [att, ...prev]);
+    setActiveTab(category.startsWith('hair/') ? 'hair' : 'assets');
+    setInspectorOpen(true);
+    showNotice(t(`Mounted "${fileName}" on ${boneTarget} bone.`, `Berhasil memasang "${fileName}" ke tulang ${boneTarget}.`));
+  };
+
+  const navItems: Array<{ id: StudioTabId; label: string }> = [
+    { id: 'body_face', label: t('Body & Face', 'Tubuh & Wajah') },
+    { id: 'hair', label: t('Hair', 'Rambut') },
+    { id: 'wardrobe', label: t('Wardrobe', 'Pakaian') },
+    { id: 'materials', label: t('Materials', 'Material') },
+    { id: 'assets', label: t('Assets & Export', 'Aset & Ekspor') },
+    { id: 'mesh_editor', label: t('OBJ / GLB Editor', 'Editor OBJ / GLB') },
+  ];
+
+  const cameraButtons: Array<{ id: CameraViewId; label: string }> = [
+    { id: 'front', label: t('Front', 'Depan') },
+    { id: 'side', label: t('Side', 'Samping') },
+    { id: 'back', label: t('Back', 'Belakang') },
+    { id: 'three_quarter', label: '3/4' },
+    { id: 'face', label: t('Face', 'Wajah') },
+  ];
+
+  const poses: Array<{ id: AnimationId; label: string }> = [
+    { id: 'pose_superhero_landing', label: t('Dummy 13: Superhero Landing', 'Dummy 13: Mendarat Superhero') },
+    { id: 'pose_sprint_start', label: t('Dummy 13: Sprint Start', 'Dummy 13: Start Lari') },
+    { id: 'pose_martial_guard', label: t('Dummy 13: Fighter Guard', 'Dummy 13: Kuda-Kuda Petarung') },
+    { id: 'pose_leap_strike', label: t('Dummy 13: Flying Leap', 'Dummy 13: Lompat Serang') },
+    { id: 'pose_relaxed_sit', label: t('Dummy 13: Relaxed Seated', 'Dummy 13: Duduk Santai') },
+    { id: 'pose_custom_joint', label: t('Dummy 13: Custom Joint Pose', 'Dummy 13: Pose Sendi Kustom') },
+    { id: 'pose_a', label: t('Pose: A-Pose (Front)', 'Pose: A-Pose (Depan)') },
+    { id: 'pose_side_neutral', label: t('Pose: Arms Down (Side)', 'Pose: Tangan Turun (Samping)') },
+    { id: 'pose_t', label: 'Pose: T-Pose' },
+    { id: 'action_standby', label: t('Pose: Hand on Hip', 'Pose: Tangan di Pinggang') },
+    { id: 'pose_cute_tilt', label: t('Pose: Cute Tilt', 'Pose: Miring Manis') },
+    { id: 'pose_hands_behind', label: t('Pose: Hands Behind', 'Pose: Tangan di Belakang') },
+    { id: 'pose_model', label: t('Pose: Runway Model', 'Pose: Model Runway') },
+    { id: 'pose_cheerful', label: t('Pose: Cheerful Greeting', 'Pose: Sapaan Ceria') },
+    { id: 'pose_shy', label: t('Pose: Shy / Coy', 'Pose: Malu-Malu') },
+    { id: 'pose_curtsy', label: t('Pose: Elegant Curtsy', 'Pose: Hormat Elegan') },
+  ];
+
+  const animations: Array<{ id: AnimationId; label: string }> = [
+    { id: 'idle', label: t('Anim: Idle', 'Anim: Diam (Idle)') },
+    { id: 'walking', label: t('Anim: Walking', 'Anim: Berjalan') },
+    { id: 'running', label: t('Anim: Running', 'Anim: Berlari') },
+    { id: 'jumping', label: t('Anim: Jumping', 'Anim: Melompat') },
+    { id: 'waving', label: t('Anim: Waving', 'Anim: Melambai') },
+    { id: 'dancing', label: t('Anim: Dancing', 'Anim: Menari') },
+    { id: 'sitting', label: t('Anim: Sitting', 'Anim: Duduk') },
+    { id: 'kungfu_combo', label: t('Anim: Kung Fu Combo', 'Anim: Kung Fu Kombo') },
+    { id: 'kungfu_punches', label: t('Anim: Kung Fu Punches', 'Anim: Pukulan Kung Fu') },
+    { id: 'kungfu_kick', label: t('Anim: Kung Fu High Kick', 'Anim: Tendangan Tinggi Kung Fu') },
+    { id: 'kungfu_crane', label: t('Anim: Kung Fu Crane Form', 'Anim: Jurus Bangau Kung Fu') },
+  ];
+
+  return (
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#141620]">
+      {/* Strict 3-Zone Top Bar */}
+      <header className="h-13 shrink-0 bg-[#f8f9fb] border-b border-[#d6dce7] px-4 md:px-5 flex items-center justify-between gap-4 md:gap-8 z-20">
+        {/* Zone 1: Single Wordmark */}
+        <span className="text-[15px] font-bold tracking-tight text-[#1c1d26] whitespace-nowrap shrink-0">
+          Atelier Doll 3D
+        </span>
+
+        {/* Zone 2: Navigation Links */}
+        <nav className="flex items-center gap-5 md:gap-6 overflow-x-auto">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setInspectorOpen(true);
+                }}
+                className={`py-3.5 text-[13px] font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  active
+                    ? 'border-[#2f2a48] text-[#1c1d26]'
+                    : 'border-transparent text-[#5e6375] hover:text-[#1c1d26]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: Language Switcher + Primary Action */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            className="flex items-center p-0.5 rounded-lg bg-[#eceff5] border border-[#d6dce7]"
+            role="group"
+            aria-label={t('Language', 'Bahasa')}
+          >
+            <button
+              type="button"
+              onClick={() => setLang('id')}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                lang === 'id'
+                  ? 'bg-white text-[#1c1d26] shadow-xs'
+                  : 'text-[#5c6173] hover:text-[#1c1d26]'
+              }`}
+              title="Bahasa Indonesia"
+            >
+              ID
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                lang === 'en'
+                  ? 'bg-white text-[#1c1d26] shadow-xs'
+                  : 'text-[#5c6173] hover:text-[#1c1d26]'
+              }`}
+              title="English"
+            >
+              EN
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={handleExportGLB}
+            className="px-3.5 py-2 text-[12px] font-semibold bg-[#2f2a48] text-white rounded-lg hover:bg-[#3f385f] disabled:opacity-60 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {isExporting ? t('Exporting...', 'Mengekspor...') : t('Export GLB', 'Ekspor GLB')}
+          </button>
+        </div>
+      </header>
+
+      {/* Global Quiet Toast Feedback */}
+      {toast && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-[#1f2130] border border-white/10 text-white text-[12px] font-medium shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      {/* Standalone OBJ / GLB AI Mesh Editor Workspace */}
+      {activeTab === 'mesh_editor' && (
+        <MeshEditorWorkspace
+          onMountToCharacter={handleMountEditedMeshToCharacter}
+          onNotify={showNotice}
+        />
+      )}
+
+      {/* Main Split Workspace: Full 3D Viewport + Collapsible Right Inspector */}
+      <div
+        className={
+          activeTab === 'mesh_editor'
+            ? 'hidden'
+            : 'flex-1 flex min-h-0 overflow-hidden'
+        }
+      >
+        {/* 3D Viewport Area (100% Unobstructed Center) */}
+        <main className="relative flex-1 min-w-0 h-full overflow-hidden">
+          <Viewport3D
+            ref={viewportRef}
+            config={config}
+            animationId={animationId}
+            isPlaying={isPlaying && activeTab !== 'mesh_editor'}
+            animSpeed={animSpeed}
+            projection={projection}
+            showSkeleton={showSkeleton}
+            showJointView={showJointView}
+            jointViewMode={jointViewMode}
+            selectedJoint={selectedJoint}
+            onSelectJoint={handleSelectJointFrom3D}
+            jointOverrides={jointOverrides}
+            showGrid={showGrid}
+            turntableSpin={turntableSpin}
+            customAttachments={customAttachments}
+          />
+
+          {/* Compact View Joint Mode Bar (top-right, visible only when View Joint is ON) */}
+          {showJointView && (
+            <div className="absolute top-4 right-4 z-20 bg-[#f8f9fb] border border-[#cfd6e3] rounded-xl shadow-md p-1.5 flex items-center gap-1">
+              <span className="text-[11px] font-semibold text-[#1c1d26] px-1.5 whitespace-nowrap">
+                {t('View Joint', 'Lihat Sendi')}
+              </span>
+              {(
+                [
+                  { id: 'overlay', label: t('Overlay', 'Tumpuk') },
+                  { id: 'stickman', label: 'Stickman' },
+                  { id: 'ghost', label: t('Ghost', 'Transparan') },
+                ] as Array<{ id: JointViewMode; label: string }>
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setJointViewMode(m.id)}
+                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                    jointViewMode === m.id
+                      ? 'bg-[#2f2a48] text-white'
+                      : 'text-[#484d5e] hover:bg-[#e9edf5]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShowJointView(false)}
+                className="p-1 text-[#5e6375] hover:text-[#1c1d26] rounded-md hover:bg-[#e9edf5]"
+                title={t('Close View Joint', 'Tutup Lihat Sendi')}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Optional Reference Turnaround Sheet Comparison Card */}
+          {showReference && (
+            <div className="absolute top-4 left-4 z-20 w-64 bg-[#f8f9fb] border border-[#cfd6e3] rounded-xl shadow-md overflow-hidden">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-[#e2e6ef]">
+                <span className="text-[12px] font-semibold text-[#1c1d26]">
+                  {t('Reference Compare', 'Bandingkan Referensi')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowReference(false)}
+                  className="p-0.5 text-[#5e6375] hover:text-[#1c1d26]"
+                  aria-label={t('Close reference sheet', 'Tutup lembar referensi')}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="p-2 bg-[#e8ebf1]">
+                <img
+                  src={REFERENCE_SHEETS[refSheetIdx].src}
+                  alt={REFERENCE_SHEETS[refSheetIdx].label}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-44 object-contain rounded-md bg-white"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1 p-1.5 bg-[#f8f9fb] border-t border-[#e2e6ef]">
+                {REFERENCE_SHEETS.map((sheet, idx) => (
+                  <button
+                    key={sheet.id}
+                    type="button"
+                    onClick={() => setRefSheetIdx(idx)}
+                    className={`flex-1 min-w-[46px] py-1 text-[11px] font-medium rounded transition-colors ${
+                      refSheetIdx === idx
+                        ? 'bg-[#2f2a48] text-white'
+                        : 'text-[#555a6c] hover:bg-[#e9edf5]'
+                    }`}
+                  >
+                    {sheet.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Unified Compact Bottom Viewport Dock (Zero backdrop-blur over WebGL) */}
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 max-w-[96%] bg-[#f8f9fb] border border-[#cfd6e3] rounded-xl shadow-md px-3 py-2 flex items-center gap-3 overflow-x-auto">
+            {/* Camera View Presets */}
+            <div className="flex items-center gap-1 shrink-0">
+              <Camera className="w-3.5 h-3.5 text-[#666b7d] mr-0.5" />
+              {cameraButtons.map((btn) => (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => handleCameraPreset(btn.id)}
+                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                    activeCamera === btn.id
+                      ? 'bg-[#2f2a48] text-white'
+                      : 'text-[#484d5e] hover:bg-[#e9edf5]'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-px h-5 bg-[#dce1ec] shrink-0" />
+
+            {/* Perspective / Orthographic Toggle */}
+            <div className="flex items-center gap-0.5 bg-[#eceff5] p-0.5 rounded-md shrink-0">
+              <button
+                type="button"
+                onClick={() => setProjection('perspective')}
+                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap ${
+                  projection === 'perspective'
+                    ? 'bg-white text-[#1c1d26] shadow-xs'
+                    : 'text-[#5c6173] hover:text-[#1c1d26]'
+                }`}
+              >
+                Persp
+              </button>
+              <button
+                type="button"
+                onClick={() => setProjection('orthographic')}
+                className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap ${
+                  projection === 'orthographic'
+                    ? 'bg-white text-[#1c1d26] shadow-xs'
+                    : 'text-[#5c6173] hover:text-[#1c1d26]'
+                }`}
+              >
+                Ortho
+              </button>
+            </div>
+
+            <div className="w-px h-5 bg-[#dce1ec] shrink-0" />
+
+            {/* Rig Animation Controls */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                className="p-1.5 rounded-md bg-[#eceff5] text-[#1c1d26] hover:bg-[#dfe4ee]"
+                title={isPlaying ? t('Pause Animation', 'Jeda Animasi') : t('Play Animation', 'Putar Animasi')}
+              >
+                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              </button>
+              <select
+                value={animationId}
+                onChange={(e) => setAnimationId(e.target.value as AnimationId)}
+                aria-label={t('Character Pose and Animation', 'Pose dan Animasi Karakter')}
+                className="px-2 py-1 text-[11px] font-medium bg-white border border-[#d6dce7] rounded-md text-[#1c1d26] focus:outline-none focus:border-[#2f2a48]"
+              >
+                <optgroup label={t('Studio Poses', 'Pose Studio')}>
+                  {poses.map((pose) => (
+                    <option key={pose.id} value={pose.id}>
+                      {pose.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label={t('Motion Animations', 'Animasi Gerakan')}>
+                  {animations.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+              <select
+                value={animSpeed}
+                onChange={(e) => setAnimSpeed(parseFloat(e.target.value))}
+                aria-label={t('Animation Speed', 'Kecepatan Animasi')}
+                className="px-1.5 py-1 text-[11px] font-mono-tabular bg-white border border-[#d6dce7] rounded-md text-[#484d5e]"
+              >
+                <option value={0.5}>0.5x</option>
+                <option value={1.0}>1.0x</option>
+                <option value={1.5}>1.5x</option>
+              </select>
+            </div>
+
+            <div className="w-px h-5 bg-[#dce1ec] shrink-0" />
+
+            {/* Studio Toggles */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowJointView((v) => !v)}
+                className={`px-2 py-1.5 rounded-md transition-colors flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
+                  showJointView
+                    ? 'bg-[#2f2a48] text-white'
+                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                }`}
+                title={t('View Joint: Stickman Dummy 13 Skeleton & Joint Dots', 'Lihat Sendi: Kerangka Stickman Dummy 13 & Titik Sendi')}
+              >
+                <Accessibility className="w-3.5 h-3.5" />
+                {t('View Joint', 'Lihat Sendi')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSkeleton((s) => !s)}
+                className={`p-1.5 rounded-md transition-colors ${
+                  showSkeleton
+                    ? 'bg-[#2f2a48] text-white'
+                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                }`}
+                title={t('Toggle Humanoid Skeleton Lines', 'Tampilkan Garis Tulang Humanoid')}
+              >
+                <Bone className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGrid((g) => !g)}
+                className={`p-1.5 rounded-md transition-colors ${
+                  showGrid ? 'bg-[#2f2a48] text-white' : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                }`}
+                title={t('Toggle Studio Floor Grid', 'Tampilkan Grid Lantai Studio')}
+              >
+                <Grid3X3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTurntableSpin((s) => !s)}
+                className={`p-1.5 rounded-md transition-colors ${
+                  turntableSpin
+                    ? 'bg-[#2f2a48] text-white'
+                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                }`}
+                title={t('Toggle 360° Turntable Spin', 'Putar Otomatis 360°')}
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowReference((r) => !r)}
+                className={`p-1.5 rounded-md transition-colors ${
+                  showReference
+                    ? 'bg-[#2f2a48] text-white'
+                    : 'text-[#4f5466] hover:bg-[#e9edf5]'
+                }`}
+                title={t('Toggle Reference Sheet Compare', 'Bandingkan Lembar Referensi')}
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectorOpen((o) => !o)}
+                className="p-1.5 rounded-md text-[#4f5466] hover:bg-[#e9edf5] transition-colors"
+                title={inspectorOpen ? t('Hide Inspector (H)', 'Sembunyikan Panel (H)') : t('Show Inspector (H)', 'Tampilkan Panel (H)')}
+              >
+                {inspectorOpen ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+        </main>
+
+        {/* Collapsible Right Studio Inspector */}
+        {inspectorOpen && (
+          <aside className="w-[348px] shrink-0 h-full bg-[#f8f9fb] border-l border-[#d6dce7] flex flex-col overflow-hidden z-10">
+            <div className="px-4 py-3 border-b border-[#e3e7f0] flex items-center justify-between shrink-0">
+              <div>
+                <h2 className="text-[14px] font-semibold text-[#1c1d26]">
+                  {navItems.find((n) => n.id === activeTab)?.label}
+                </h2>
+                <p className="text-[11px] text-[#6d7285] mt-0.5">
+                  {config.name} · {t('11 Body Modules · Humanoid Rig', '11 Modul Tubuh · Rig Humanoid')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectorOpen(false)}
+                className="p-1.5 rounded-md text-[#666b7d] hover:text-[#1c1d26] hover:bg-[#eceff5]"
+                title={t('Collapse Inspector (H)', 'Tutup Panel (H)')}
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto studio-scroll px-4 py-3">
+              {activeTab === 'body_face' && (
+                <BodyFacePanel
+                  config={config}
+                  animationId={animationId}
+                  onSelectAnimation={setAnimationId}
+                  onChange={setConfig}
+                  onFocusFace={() => handleCameraPreset('face')}
+                  onFocusFullBody={() => handleCameraPreset('front')}
+                  showJointView={showJointView}
+                  onToggleJointView={setShowJointView}
+                  jointViewMode={jointViewMode}
+                  onChangeJointViewMode={setJointViewMode}
+                  selectedJoint={selectedJoint}
+                  onSelectJoint={setSelectedJoint}
+                  jointOverrides={jointOverrides}
+                  onUpdateJointOverride={handleUpdateJointOverride}
+                  onResetJoint={handleResetJoint}
+                  onResetAllJoints={handleResetAllJoints}
+                  requestedSubTab={requestedBodySubTab}
+                  onClearRequestedSubTab={clearRequestedBodySubTab}
+                />
+              )}
+              {activeTab === 'hair' && (
+                <HairPanel
+                  config={config}
+                  onChange={setConfig}
+                  customAttachments={customAttachments}
+                  onUploadCustomGLB={handleUploadCustomGLB}
+                  onUpdateAttachment={handleUpdateAttachment}
+                  onRemoveAttachment={handleRemoveAttachment}
+                />
+              )}
+              {activeTab === 'wardrobe' && <WardrobePanel config={config} onChange={setConfig} />}
+              {activeTab === 'materials' && <MaterialsPanel config={config} onChange={setConfig} />}
+              {activeTab === 'assets' && (
+                <AssetsLibraryPanel
+                  config={config}
+                  savedCharacters={savedCharacters}
+                  customAttachments={customAttachments}
+                  onRenameCharacter={(name) => setConfig((prev) => ({ ...prev, name }))}
+                  onSaveCharacter={handleSaveCharacter}
+                  onLoadCharacter={handleLoadCharacter}
+                  onDuplicateCharacter={handleDuplicateCharacter}
+                  onDeleteSaved={handleDeleteSaved}
+                  onImportCharacterJSON={handleImportCharacterJSON}
+                  onExportGLB={handleExportGLB}
+                  onExportModularGLB={handleExportModularGLB}
+                  onExportJSON={() => {
+                    exportCharacterJSON(config);
+                    showNotice(`Exported ${config.name}.json`);
+                  }}
+                  onExportPNG={handleExportPNG}
+                  onApplyManifestAsset={handleApplyManifestAsset}
+                  onUploadCustomGLB={handleUploadCustomGLB}
+                  onUpdateAttachment={handleUpdateAttachment}
+                  onRemoveAttachment={handleRemoveAttachment}
+                  isExporting={isExporting}
+                />
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

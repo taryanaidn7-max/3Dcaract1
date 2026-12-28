@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Doll 3D",
+  "description": "Professional 3D Modular Anime Doll Character Creator with skeletal rigging, procedural modular meshes, material editor, animation preview, and GLB export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
