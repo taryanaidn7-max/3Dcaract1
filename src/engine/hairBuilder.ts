@@ -16,9 +16,13 @@ import { addCurlyStrandCluster, addFeatheredStrandCluster } from './strandCluste
 import {
   addApexDrapeLeaf,
   addApexShortCanopy,
+  addCrownPolePatch,
   addUpwardConvergingBunBase,
   isSelfContainedRefSheetHair,
 } from './ref32To39HairSheetBuilders';
+import { isRef53To73Hair } from './ref53To73HairBundleBuilder';
+import { isRef74To94Hair } from './ref74To94MaleHairBundleBuilder';
+import { isRef95To115Hair } from './ref95To115Preview3HairBuilder';
 
 function addHairLock(
   parent: THREE.Group,
@@ -219,7 +223,7 @@ export function buildHairTop(
   const slot = rig.slots.hairTop;
   disposeGroupGeometries(slot);
   slot.clear();
-  if (hair.topStyle === 'none' || isSelfContainedRefSheetHair(hair.frontStyle)) return;
+  if (hair.topStyle === 'none' || isSelfContainedRefSheetHair(hair.frontStyle) || isRef53To73Hair(hair.frontStyle) || isRef74To94Hair(hair.frontStyle) || isRef95To115Hair(hair.frontStyle)) return;
 
   const v = hair.volume;
   const capV = Math.max(0.995, v);
@@ -1049,7 +1053,12 @@ export function buildHairFront(
   slot.clear();
   if (hair.frontStyle === 'none') return;
 
-  if (buildRefCollectionFrontHair(slot, hair, mats)) return;
+  if (buildRefCollectionFrontHair(slot, hair, mats)) {
+    if (isSelfContainedRefSheetHair(hair.frontStyle) || isRef53To73Hair(hair.frontStyle) || isRef74To94Hair(hair.frontStyle) || isRef95To115Hair(hair.frontStyle)) {
+      addCrownPolePatch(slot, mats.hair, 'RefCrownSeal');
+    }
+    return;
+  }
 
   const v = hair.volume;
   const frontOut = new THREE.Vector3(0, 0.15, 1);

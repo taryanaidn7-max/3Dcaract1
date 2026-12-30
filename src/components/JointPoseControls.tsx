@@ -199,8 +199,8 @@ export function JointPoseControls({
             onClick={() => onToggleJointView(!showJointView)}
             className={`px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors ${
               showJointView
-                ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                : 'bg-white text-[#4f5466] border-[#d6dce7] hover:bg-[#f0f3f8]'
+                ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                : 'bg-[#eceff4] text-[#4f5466] border-[#c5ccd9] hover:bg-[#dfe4ee]'
             }`}
           >
             {showJointView ? t('ON', 'AKTIF') : t('OFF', 'MATI')}
@@ -209,7 +209,7 @@ export function JointPoseControls({
       />
 
       {/* Display Style Switcher */}
-      <div className="grid grid-cols-3 gap-1 bg-[#eceff5] p-0.5 rounded-lg mb-2">
+      <div className="grid grid-cols-3 gap-1 bg-[#d4dae5] p-0.5 rounded-lg mb-2">
         {(
           [
             { id: 'overlay', label: t('Overlay', 'Tumpuk') },
@@ -226,8 +226,8 @@ export function JointPoseControls({
             }}
             className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
               showJointView && jointViewMode === m.id
-                ? 'bg-white text-[#1c1d26] shadow-xs'
-                : 'text-[#5c6173] hover:text-[#1c1d26]'
+                ? 'bg-[#eceff4] text-[#1f222e] shadow-xs'
+                : 'text-[#4f5466] hover:text-[#1f222e]'
             }`}
           >
             {m.label}
@@ -245,8 +245,8 @@ export function JointPoseControls({
         }}
         className={`w-full mb-2.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border flex items-center justify-between transition-colors ${
           showJointView && enableJointGizmo
-            ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-            : 'bg-white text-[#353949] border-[#d6dce7] hover:bg-[#f0f3f8]'
+            ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+            : 'bg-[#eceff4] text-[#353949] border-[#c5ccd9] hover:bg-[#dfe4ee]'
         }`}
       >
         <span className="flex items-center gap-1.5">
@@ -332,8 +332,8 @@ export function JointPoseControls({
             }}
             className={`px-2 py-1 text-[10px] font-medium rounded border transition-colors ${
               activeGroup === g
-                ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                : 'bg-white text-[#4f5466] border-[#d6dce7] hover:bg-[#f0f3f8]'
+                ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                : 'bg-[#eceff4] text-[#4f5466] border-[#c5ccd9] hover:bg-[#dfe4ee]'
             }`}
           >
             {groupLabel(g)}
@@ -359,8 +359,8 @@ export function JointPoseControls({
               }}
               className={`px-2 py-1.5 text-[11px] font-medium rounded-lg border flex items-center justify-between gap-1 text-left transition-colors ${
                 isActive
-                  ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                  : 'bg-white text-[#353949] border-[#d6dce7] hover:bg-[#f0f3f8]'
+                  ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                  : 'bg-[#eceff4] text-[#353949] border-[#c5ccd9] hover:bg-[#dfe4ee]'
               }`}
             >
               <span className="truncate">{jointLabel(joint.id)}</span>
@@ -378,7 +378,7 @@ export function JointPoseControls({
       </div>
 
       {/* Active Joint Rotation Sliders */}
-      <div className="rounded-lg border border-[#d6dce7] bg-white p-2.5 mb-2.5">
+      <div className="rounded-lg border border-[#c5ccd9] bg-[#dce1eb] p-2.5 mb-2.5">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
@@ -448,7 +448,7 @@ export function JointPoseControls({
       </div>
 
       {/* Hips Height (Y) Offset Slider for crouching/kneeling/jumping poses */}
-      <div className="rounded-lg border border-[#d6dce7] bg-white px-2.5 py-2 mb-3">
+      <div className="rounded-lg border border-[#c5ccd9] bg-[#dce1eb] px-2.5 py-2 mb-3">
         <div className="flex items-center justify-between mb-1">
           <span className="text-[11px] font-medium text-[#353949]">
             {t('Hips Height Offset (Y)', 'Tinggi Pinggul (Y)')}
@@ -488,7 +488,7 @@ export function JointPoseControls({
         }
       />
 
-      <div className="rounded-lg border border-[#d6dce7] bg-white p-2.5">
+      <div className="rounded-lg border border-[#c5ccd9] bg-[#dce1eb] p-2.5">
         <div className="flex gap-1.5 mb-2">
           <input
             type="text"
@@ -501,12 +501,12 @@ export function JointPoseControls({
               `Custom Pose ${savedPoses.length + 1}`,
               `Pose Kustom ${savedPoses.length + 1}`,
             )}
-            className="flex-1 min-w-0 px-2.5 py-1.5 text-[11px] bg-[#f8f9fb] border border-[#d6dce7] rounded-md text-[#1c1d26] placeholder:text-[#8c92a4] focus:outline-none focus:border-[#2f2a48]"
+            className="flex-1 min-w-0 px-2.5 py-1.5 text-[11px] bg-[#eceff4] border border-[#c5ccd9] rounded-md text-[#1f222e] placeholder:text-[#7a8094] focus:outline-none focus:border-[#322d4c]"
           />
           <button
             type="button"
             onClick={handleSaveClick}
-            className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#2f2a48] text-white rounded-md hover:bg-[#3f385f] transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#322d4c] text-[#eef1f7] rounded-md hover:bg-[#3f385f] transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
           >
             <Save className="w-3 h-3" />
             {t('Save', 'Simpan Pose')}
@@ -514,14 +514,14 @@ export function JointPoseControls({
         </div>
 
         {activeSavedEntry && (
-          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-md bg-[#f2f4fa] border border-[#dce1ee]">
+          <div className="flex items-center justify-between gap-2 mb-2 px-2 py-1.5 rounded-md bg-[#d4dae5] border border-[#c0c8d6]">
             <span className="text-[10px] text-[#4f5466] truncate">
-              {t('Editing:', 'Mengedit:')} <strong className="text-[#1c1d26]">{activeSavedEntry.name}</strong>
+              {t('Editing:', 'Mengedit:')} <strong className="text-[#1f222e]">{activeSavedEntry.name}</strong>
             </span>
             <button
               type="button"
               onClick={() => onUpdateSavedPose(activeSavedEntry.id)}
-              className="px-2 py-0.5 text-[10px] font-semibold rounded bg-white border border-[#cfd6e3] text-[#2f2a48] hover:bg-[#e8ecf4] shrink-0"
+              className="px-2 py-0.5 text-[10px] font-semibold rounded bg-[#eceff4] border border-[#c0c8d6] text-[#2f2a48] hover:bg-[#dfe4ee] shrink-0"
             >
               {t('Update', 'Perbarui')}
             </button>
@@ -545,13 +545,13 @@ export function JointPoseControls({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('Search saved poses...', 'Cari pose tersimpan...')}
-              className="w-full pl-6 pr-6 py-1 text-[11px] bg-[#f8f9fb] border border-[#d6dce7] rounded-md text-[#1c1d26] placeholder:text-[#8c92a4] focus:outline-none focus:border-[#2f2a48]"
+              className="w-full pl-6 pr-6 py-1 text-[11px] bg-[#eceff4] border border-[#c5ccd9] rounded-md text-[#1f222e] placeholder:text-[#7a8094] focus:outline-none focus:border-[#322d4c]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#8c92a4] hover:text-[#1c1d26]"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#8c92a4] hover:text-[#1f222e]"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -560,7 +560,7 @@ export function JointPoseControls({
         )}
 
         {savedPoses.length === 0 ? (
-          <div className="py-3 px-2 text-center text-[11px] text-[#7a8094] rounded-md bg-[#f8f9fb] border border-dashed border-[#d6dce7]">
+          <div className="py-3 px-2 text-center text-[11px] text-[#6d7285] rounded-md bg-[#e3e7ee] border border-dashed border-[#c0c8d6]">
             {t(
               'No saved poses yet. Move joints on the doll and click Save.',
               'Belum ada pose tersimpan. Gerakkan sendi boneka lalu klik Simpan Pose.',
@@ -581,8 +581,8 @@ export function JointPoseControls({
                   key={entry.id}
                   className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md border transition-colors ${
                     isSelected
-                      ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                      : 'bg-[#f8f9fb] text-[#1c1d26] border-[#e2e6ef] hover:border-[#b9c2d4]'
+                      ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                      : 'bg-[#eceff4] text-[#1f222e] border-[#c5ccd9] hover:border-[#a7b2c7]'
                   }`}
                 >
                   {isEditing ? (
@@ -596,7 +596,7 @@ export function JointPoseControls({
                           if (e.key === 'Enter') handleCommitRename();
                           if (e.key === 'Escape') setEditingId(null);
                         }}
-                        className="flex-1 min-w-0 px-1.5 py-0.5 text-[11px] bg-white text-[#1c1d26] border border-[#cfd6e3] rounded focus:outline-none"
+                        className="flex-1 min-w-0 px-1.5 py-0.5 text-[11px] bg-[#e3e7ee] text-[#1f222e] border border-[#c0c8d6] rounded focus:outline-none"
                       />
                       <button
                         type="button"
@@ -680,12 +680,12 @@ export function JointPoseControls({
         )}
 
         {/* JSON Export / Import for Unlimited Pose Backups */}
-        <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-[#e8ecf2]">
+        <div className="grid grid-cols-2 gap-1.5 mt-2.5 pt-2 border-t border-[#c5ccd9]">
           <button
             type="button"
             disabled={savedPoses.length === 0}
             onClick={onExportPoses}
-            className="px-2 py-1 text-[10px] font-medium rounded border border-[#d6dce7] bg-[#f8f9fb] text-[#353949] hover:bg-[#eceff5] disabled:opacity-50 flex items-center justify-center gap-1"
+            className="px-2 py-1 text-[10px] font-medium rounded border border-[#c5ccd9] bg-[#eceff4] text-[#353949] hover:bg-[#dfe4ee] disabled:opacity-50 flex items-center justify-center gap-1"
           >
             <Download className="w-3 h-3" />
             {t('Export JSON', 'Ekspor JSON')}
@@ -693,7 +693,7 @@ export function JointPoseControls({
           <button
             type="button"
             onClick={() => importInputRef.current?.click()}
-            className="px-2 py-1 text-[10px] font-medium rounded border border-[#d6dce7] bg-[#f8f9fb] text-[#353949] hover:bg-[#eceff5] flex items-center justify-center gap-1"
+            className="px-2 py-1 text-[10px] font-medium rounded border border-[#c5ccd9] bg-[#eceff4] text-[#353949] hover:bg-[#dfe4ee] flex items-center justify-center gap-1"
           >
             <Upload className="w-3 h-3" />
             {t('Import JSON', 'Impor JSON')}

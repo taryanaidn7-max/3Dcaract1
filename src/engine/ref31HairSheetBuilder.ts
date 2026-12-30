@@ -20,7 +20,7 @@ const HEAD_SKULL_RINGS: SkullRing[] = [
   { y: 0.196, rx: 0.112, rz: 0.126, oz: -0.020, bulge: 0.005 },
   { y: 0.234, rx: 0.095, rz: 0.107, oz: -0.018, bulge: 0 },
   { y: 0.262, rx: 0.064, rz: 0.072, oz: -0.015, bulge: 0 },
-  { y: 0.278, rx: 0.024, rz: 0.027, oz: -0.012, bulge: 0 },
+  { y: 0.281, rx: 0.024, rz: 0.027, oz: -0.012, bulge: 0 },
 ];
 
 export function sampleSkullRing(y: number): SkullRing {
@@ -50,7 +50,7 @@ export function sampleSkullRing(y: number): SkullRing {
  * and height `y`. Guarantees zero forehead clipping and crisp sheet separation!
  */
 export function skullPt(theta: number, y: number, offset = 0): [number, number, number] {
-  const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.278));
+  const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.281));
   const sinT = Math.sin(theta);
   const cosT = Math.cos(theta);
   let x = sinT * r.rx;
@@ -71,7 +71,7 @@ export function skullPt(theta: number, y: number, offset = 0): [number, number, 
  * Computes front surface Z on HeadCranium at exact (x, y) for forehead/bang clearance checks.
  */
 export function skullFrontZ(x: number, y: number): number {
-  const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.278));
+  const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.281));
   const sinT = THREE.MathUtils.clamp(x / Math.max(1e-4, r.rx), -0.98, 0.98);
   const cosT = Math.sqrt(Math.max(0.01, 1 - sinT * sinT));
   let z = cosT * r.rz + r.oz;
@@ -85,7 +85,7 @@ export function skullFrontZ(x: number, y: number): number {
  * Ensures a front point never dips closer than `minClear` in front of the bare forehead/brow surface.
  */
 export function clearFront([x, y, z]: [number, number, number], minClear = 0.0055): [number, number, number] {
-  const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.278));
+  const r = sampleSkullRing(THREE.MathUtils.clamp(y, 0.043, 0.281));
   if (z > r.oz && Math.abs(x) < r.rx * 0.96) {
     const fz = skullFrontZ(x, y);
     if (z < fz + minClear) {

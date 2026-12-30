@@ -73,21 +73,21 @@ function makeLivingWallTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
 
   const grd = ctx.createLinearGradient(0, 0, 0, 355);
-  grd.addColorStop(0, '#f3efe6');
-  grd.addColorStop(1, '#e8e2d5');
+  grd.addColorStop(0, '#ded7c9');
+  grd.addColorStop(1, '#d2cab8');
   ctx.fillStyle = grd;
   ctx.fillRect(0, 0, 512, 355);
 
   // Subtle decorative sage wainscoting lower section
-  ctx.fillStyle = '#d3dcd3';
+  ctx.fillStyle = '#bcc7bd';
   ctx.fillRect(0, 355, 512, 157);
-  ctx.fillStyle = '#f8f5ef';
+  ctx.fillStyle = '#dfd9cc';
   ctx.fillRect(0, 348, 512, 10);
   ctx.fillStyle = 'rgba(65, 80, 68, 0.14)';
   ctx.fillRect(0, 358, 512, 3);
 
   for (let x = 22; x < 490; x += 128) {
-    ctx.strokeStyle = '#c1ccc2';
+    ctx.strokeStyle = '#aab6ac';
     ctx.lineWidth = 4;
     ctx.strokeRect(x, 376, 86, 106);
   }
@@ -136,14 +136,14 @@ export function buildLivingRoomScene(
   const matWall = track(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9, metalness: 0 }));
   const matFloor = track(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55, metalness: 0 }));
   const matCurtain = track(
-    new THREE.MeshStandardMaterial({ color: '#dfd6c8', roughness: 0.92, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: '#ccc2b2', roughness: 0.94, side: THREE.DoubleSide }),
   );
   const matCurtainSheer = track(
     new THREE.MeshStandardMaterial({
-      color: '#f8f5ef',
+      color: '#ded8cc',
       roughness: 0.95,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.26,
       side: THREE.DoubleSide,
     }),
   );
@@ -291,10 +291,10 @@ export function buildLivingRoomScene(
   // Coastal Bay Day & Night Backdrop behind living room window
   const backdropGeo = track(new THREE.PlaneGeometry(5.2, 2.92));
   const windowDayMat = track(
-    new THREE.MeshBasicMaterial({ map: dayTex, transparent: true, opacity: 1, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: dayTex, color: '#e4e8ee', transparent: true, opacity: 1, depthWrite: false }),
   );
   const windowNightMat = track(
-    new THREE.MeshBasicMaterial({ map: nightTex, transparent: true, opacity: 0, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: nightTex, color: '#dce2ee', transparent: true, opacity: 0, depthWrite: false }),
   );
   const windowTintMat = track(
     new THREE.MeshBasicMaterial({ color: '#ff9e5e', transparent: true, opacity: 0, depthWrite: false }),
@@ -311,9 +311,9 @@ export function buildLivingRoomScene(
 
   const shaftMat = track(
     new THREE.MeshBasicMaterial({
-      color: '#fff2cc',
+      color: '#f5e8c4',
       transparent: true,
-      opacity: 0.075,
+      opacity: 0.045,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
@@ -329,15 +329,15 @@ export function buildLivingRoomScene(
   pendantCord.position.set(0.0, 2.80, 0.05);
   const pendantRing = new THREE.Mesh(
     track(new THREE.CylinderGeometry(0.28, 0.34, 0.18, 24, 1, true)),
-    track(new THREE.MeshStandardMaterial({ color: '#f5ecdd', roughness: 0.85, side: THREE.DoubleSide })),
+    track(new THREE.MeshStandardMaterial({ color: '#ddd3c2', roughness: 0.88, side: THREE.DoubleSide })),
   );
   pendantRing.position.set(0.0, 2.44, 0.05);
   const pendantBulbMat = track(
-    new THREE.MeshStandardMaterial({ color: '#fff5d8', emissive: '#ffc86e', emissiveIntensity: 1.8, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: '#f4e7cb', emissive: '#eebb68', emissiveIntensity: 1.15, roughness: 0.25 }),
   );
   const pendantBulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.06, 12, 10)), pendantBulbMat);
   pendantBulb.position.set(0.0, 2.40, 0.05);
-  const livingLight = new THREE.PointLight('#ffd79a', 2.4, 7.2, 1.5);
+  const livingLight = new THREE.PointLight('#f5cb8d', 1.35, 7.2, 1.5);
   livingLight.position.set(0.0, 2.26, 0.05);
   roomGroup.add(pendantCord, pendantRing, pendantBulb, livingLight);
 
@@ -409,15 +409,15 @@ export function buildLivingRoomScene(
     windowNightMesh.position.x = px;
     windowTintMesh.position.x = px;
 
-    shaftMat.opacity = (1 - nightFactor) * (0.05 + duskPeak * 0.042);
-    shaftMat.color.set(duskPeak > 0.35 ? '#ffb57c' : '#fff3ce');
+    shaftMat.opacity = (1 - nightFactor) * (0.032 + duskPeak * 0.03);
+    shaftMat.color.set(duskPeak > 0.35 ? '#f5ad78' : '#f2e6c6');
     sunShaftMesh.visible = shaftMat.opacity > 0.008;
   };
 
   const setLightState = (on: boolean) => {
     livingLight.visible = on;
-    pendantBulbMat.emissiveIntensity = on ? 1.85 : 0;
-    pendantBulbMat.color.set(on ? '#fff5d8' : '#d2ccc0');
+    pendantBulbMat.emissiveIntensity = on ? 1.15 : 0;
+    pendantBulbMat.color.set(on ? '#f4e7cb' : '#cbc4b8');
     itemManager.setLampStateAll(on);
   };
 

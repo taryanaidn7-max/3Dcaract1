@@ -1017,8 +1017,8 @@ function VisualTileGrid<T extends string>({
             title={opt.label}
             className={`flex flex-col items-center justify-center gap-1 rounded-md border px-1.5 py-2 transition-colors ${
               active
-                ? 'border-[#332e4d] bg-[#f1eff9] text-[#1c1d26] shadow-[inset_0_0_0_1px_#332e4d]'
-                : 'border-[#e4e6ef] bg-white text-[#525669] hover:border-[#c8ccda] hover:bg-[#fafbfe]'
+                ? 'border-[#332e4d] bg-[#d8d5e8] text-[#1f222e] shadow-[inset_0_0_0_1px_#332e4d]'
+                : 'border-[#c8d0de] bg-[#eceff4] text-[#454a5c] hover:border-[#a7b2c7] hover:bg-[#dfe4ee]'
             }`}
           >
             <div className="flex items-center justify-center">{renderIcon(opt.id)}</div>

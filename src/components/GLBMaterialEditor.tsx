@@ -141,14 +141,14 @@ export function GLBMaterialEditor({
   return (
     <div className="space-y-2.5 pt-1">
       {/* Mode Selector: Original GLB vs Custom Shader */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#eceff5]">
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#d4dae5]">
         <button
           type="button"
           onClick={() => updateMat({ mode: 'original' }, false)}
           className={`py-1.5 text-[11px] font-semibold rounded-md transition-colors ${
             mat.mode === 'original'
-              ? 'bg-white text-[#1c1d26] shadow-xs'
-              : 'text-[#5b6072] hover:text-[#1c1d26]'
+              ? 'bg-[#eceff4] text-[#1f222e] shadow-xs'
+              : 'text-[#4f5466] hover:text-[#1f222e]'
           }`}
         >
           {t('Original GLB', 'Asli GLB')}
@@ -158,8 +158,8 @@ export function GLBMaterialEditor({
           onClick={() => updateMat({ mode: 'custom' })}
           className={`py-1.5 text-[11px] font-semibold rounded-md transition-colors ${
             mat.mode === 'custom'
-              ? 'bg-[#2f2a48] text-white shadow-xs'
-              : 'text-[#5b6072] hover:text-[#1c1d26]'
+              ? 'bg-[#322d4c] text-[#eef1f7] shadow-xs'
+              : 'text-[#4f5466] hover:text-[#1f222e]'
           }`}
         >
           {t('Custom Color & FX', 'Custom Warna & Efek')}
@@ -184,7 +184,7 @@ export function GLBMaterialEditor({
               key={pr.id}
               type="button"
               onClick={() => applyPreset(pr.id as any)}
-              className="px-2 py-1.5 text-[10px] font-medium rounded-md border border-[#d6dce7] bg-[#f8f9fc] text-[#2c3040] hover:bg-[#ebeff7] transition-colors truncate"
+              className="px-2 py-1.5 text-[10px] font-medium rounded-md border border-[#c5ccd9] bg-[#eceff4] text-[#2c3040] hover:bg-[#dfe4ee] transition-colors truncate"
             >
               {pr.label}
             </button>
@@ -193,7 +193,7 @@ export function GLBMaterialEditor({
       </div>
 
       {/* Color & Gradient */}
-      <div className="p-2.5 bg-[#f8f9fc] border border-[#e0e5f0] rounded-lg space-y-1.5">
+      <div className="p-2.5 bg-[#dce1eb] border border-[#c8d0de] rounded-lg space-y-1.5">
         <div className="text-[11px] font-semibold text-[#1c1d26]">
           {t('Color & Gradient', 'Warna & Gradasi')}
         </div>
@@ -259,7 +259,7 @@ export function GLBMaterialEditor({
       </div>
 
       {/* Normal Map Surface */}
-      <div className="p-2.5 bg-[#f8f9fc] border border-[#e0e5f0] rounded-lg space-y-1.5">
+      <div className="p-2.5 bg-[#dce1eb] border border-[#c8d0de] rounded-lg space-y-1.5">
         <div className="text-[11px] font-semibold text-[#1c1d26]">
           {t('Normal Map & Texture', 'Normal Map & Tekstur')}
         </div>
@@ -287,7 +287,7 @@ export function GLBMaterialEditor({
       </div>
 
       {/* Glossy, Metallic & Extra Effects */}
-      <div className="p-2.5 bg-[#f8f9fc] border border-[#e0e5f0] rounded-lg space-y-1">
+      <div className="p-2.5 bg-[#dce1eb] border border-[#c8d0de] rounded-lg space-y-1">
         <div className="text-[11px] font-semibold text-[#1c1d26] mb-1">
           {t('Glossy, Metallic & Extra FX', 'Glossy, Metallic & Efek Lain')}
         </div>

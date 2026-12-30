@@ -148,9 +148,9 @@ export default function App() {
       },
       materials: {
         ...base.materials,
-        hairColor: '#e8edf2',
-        hairGradientColor: '#b8c1cc',
-        hairHighlightColor: '#ffffff',
+        hairColor: '#cfd7e2',
+        hairGradientColor: '#9ea8b8',
+        hairHighlightColor: '#e4e9f0',
       },
     };
   });
@@ -163,6 +163,9 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw) as { activeRoom?: string };
         if (
+          parsed.activeRoom === 'world_map' ||
+          parsed.activeRoom === 'mall' ||
+          parsed.activeRoom === 'market' ||
           parsed.activeRoom === 'kitchen' ||
           parsed.activeRoom === 'livingroom' ||
           parsed.activeRoom === 'bathroom' ||
@@ -175,7 +178,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-    return 'bedroom';
+    return 'world_map';
   });
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [gameMenuOpen, setGameMenuOpen] = useState<boolean>(false);
@@ -743,13 +746,13 @@ export default function App() {
         className={
           activeTab === 'game'
             ? 'absolute top-0 inset-x-0 h-9 bg-[#141722]/34 border-b border-white/12 px-2.5 md:px-3 flex items-center justify-between gap-2 z-20'
-            : 'h-11 shrink-0 bg-[#f8f9fb]/78 border-b border-[#d6dce7]/80 px-3 md:px-4 flex items-center justify-between gap-3 md:gap-6 z-20'
+            : 'h-11 shrink-0 bg-[#e3e7ee]/90 border-b border-[#c5ccd9]/85 px-3 md:px-4 flex items-center justify-between gap-3 md:gap-6 z-20'
         }
       >
         {/* Zone 1: Single Wordmark */}
         <span
           className={`font-bold tracking-tight whitespace-nowrap shrink-0 ${
-            activeTab === 'game' ? 'text-[12px] text-white' : 'text-[13.5px] text-[#1c1d26]'
+            activeTab === 'game' ? 'text-[12px] text-[#eef1f7]' : 'text-[13.5px] text-[#1f222e]'
           }`}
         >
           Atelier Doll 3D
@@ -800,8 +803,8 @@ export default function App() {
           <div
             className={`flex items-center p-0.5 rounded-md border ${
               activeTab === 'game'
-                ? 'bg-[#141722]/36 border-white/15'
-                : 'bg-[#eceff5]/80 border-[#d6dce7]'
+                ? 'bg-[#141722]/36 border-white/14'
+                : 'bg-[#d6dce6]/85 border-[#c0c8d6]'
             }`}
             role="group"
             aria-label={t('Language', 'Bahasa')}
@@ -812,11 +815,11 @@ export default function App() {
               className={`px-1.5 py-0.5 text-[9.5px] font-semibold rounded transition-colors ${
                 lang === 'id'
                   ? activeTab === 'game'
-                    ? 'bg-white/85 text-[#1c1d26]'
-                    : 'bg-white text-[#1c1d26] shadow-xs'
+                    ? 'bg-[#cfd6e3]/80 text-[#1c1d26]'
+                    : 'bg-[#eceff4] text-[#1f222e] shadow-xs'
                   : activeTab === 'game'
-                    ? 'text-white/75 hover:text-white'
-                    : 'text-[#5c6173] hover:text-[#1c1d26]'
+                    ? 'text-[#dce1ec]/80 hover:text-[#eef1f7]'
+                    : 'text-[#4f5466] hover:text-[#1f222e]'
               }`}
               title="Bahasa Indonesia"
             >
@@ -828,11 +831,11 @@ export default function App() {
               className={`px-1.5 py-0.5 text-[9.5px] font-semibold rounded transition-colors ${
                 lang === 'en'
                   ? activeTab === 'game'
-                    ? 'bg-white/85 text-[#1c1d26]'
-                    : 'bg-white text-[#1c1d26] shadow-xs'
+                    ? 'bg-[#cfd6e3]/80 text-[#1c1d26]'
+                    : 'bg-[#eceff4] text-[#1f222e] shadow-xs'
                   : activeTab === 'game'
-                    ? 'text-white/75 hover:text-white'
-                    : 'text-[#5c6173] hover:text-[#1c1d26]'
+                    ? 'text-[#dce1ec]/80 hover:text-[#eef1f7]'
+                    : 'text-[#4f5466] hover:text-[#1f222e]'
               }`}
               title="English"
             >
@@ -930,8 +933,8 @@ export default function App() {
 
           {/* Compact View Joint Mode Bar (top-right, visible only when View Joint is ON) */}
           {showJointView && (
-            <div className="absolute top-2.5 right-2.5 z-20 bg-[#f8f9fb]/65 border border-[#cfd6e3]/75 rounded-lg shadow-sm p-1 flex items-center gap-1">
-              <span className="text-[10px] font-semibold text-[#1c1d26] px-1 whitespace-nowrap">
+            <div className="absolute top-2.5 right-2.5 z-20 bg-[#e3e7ee]/85 border border-[#c0c8d6]/80 rounded-lg shadow-sm p-1 flex items-center gap-1">
+              <span className="text-[10px] font-semibold text-[#1f222e] px-1 whitespace-nowrap">
                 {t('View Joint', 'Lihat Sendi')}
               </span>
               {(
@@ -947,21 +950,21 @@ export default function App() {
                   onClick={() => setJointViewMode(m.id)}
                   className={`px-1.5 py-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
                     jointViewMode === m.id
-                      ? 'bg-[#2f2a48]/90 text-white'
-                      : 'text-[#3c4152] hover:bg-white/60'
+                      ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                      : 'text-[#3c4152] hover:bg-[#eef1f6]/75'
                   }`}
                 >
                   {m.label}
                 </button>
               ))}
-              <div className="w-px h-3.5 bg-[#cfd6e3]/80 mx-0.5" />
+              <div className="w-px h-3.5 bg-[#c0c8d6]/85 mx-0.5" />
               <button
                 type="button"
                 onClick={() => setEnableJointGizmo((g) => !g)}
                 className={`px-1.5 py-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
                   enableJointGizmo
-                    ? 'bg-[#2f2a48]/90 text-white'
-                    : 'text-[#3c4152] hover:bg-white/60'
+                    ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                    : 'text-[#3c4152] hover:bg-[#eef1f6]/75'
                 }`}
                 title={t('Toggle 3D Rotation Gizmo on Selected Joint', 'Aktifkan/Matikan Gizmo Putar 3D')}
               >
@@ -970,7 +973,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowJointView(false)}
-                className="p-0.5 text-[#5e6375] hover:text-[#1c1d26] rounded hover:bg-white/60"
+                className="p-0.5 text-[#555a6c] hover:text-[#1f222e] rounded hover:bg-[#eef1f6]/75"
                 title={t('Close View Joint', 'Tutup Lihat Sendi')}
               >
                 <X className="w-3 h-3" />
@@ -980,29 +983,29 @@ export default function App() {
 
           {/* Optional Reference Turnaround Sheet Comparison Card */}
           {showReference && (
-            <div className="absolute top-2.5 left-2.5 z-20 w-52 bg-[#f8f9fb]/70 border border-[#cfd6e3]/75 rounded-lg shadow-sm overflow-hidden">
-              <div className="flex items-center justify-between px-2 py-1 border-b border-[#e2e6ef]/80">
-                <span className="text-[10.5px] font-semibold text-[#1c1d26]">
+            <div className="absolute top-2.5 left-2.5 z-20 w-52 bg-[#e3e7ee]/85 border border-[#c0c8d6]/80 rounded-lg shadow-sm overflow-hidden">
+              <div className="flex items-center justify-between px-2 py-1 border-b border-[#ccd3df]/85">
+                <span className="text-[10.5px] font-semibold text-[#1f222e]">
                   {t('Reference Compare', 'Referensi')}
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowReference(false)}
-                  className="p-0.5 text-[#5e6375] hover:text-[#1c1d26]"
+                  className="p-0.5 text-[#555a6c] hover:text-[#1f222e]"
                   aria-label={t('Close reference sheet', 'Tutup lembar referensi')}
                 >
                   <X className="w-3 h-3" />
                 </button>
               </div>
-              <div className="p-1.5 bg-[#e8ebf1]/60">
+              <div className="p-1.5 bg-[#d6dce6]/70">
                 <img
                   src={REFERENCE_SHEETS[refSheetIdx].src}
                   alt={REFERENCE_SHEETS[refSheetIdx].label}
                   referrerPolicy="no-referrer"
-                  className="w-full h-36 object-contain rounded bg-white/85"
+                  className="w-full h-36 object-contain rounded bg-[#e8ebf2]/90"
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-0.5 p-1 bg-[#f8f9fb]/65 border-t border-[#e2e6ef]/80">
+              <div className="flex flex-wrap items-center gap-0.5 p-1 bg-[#e3e7ee]/80 border-t border-[#ccd3df]/85">
                 {REFERENCE_SHEETS.map((sheet, idx) => (
                   <button
                     key={sheet.id}
@@ -1010,8 +1013,8 @@ export default function App() {
                     onClick={() => setRefSheetIdx(idx)}
                     className={`flex-1 min-w-[40px] py-0.5 text-[9.5px] font-medium rounded transition-colors ${
                       refSheetIdx === idx
-                        ? 'bg-[#2f2a48]/90 text-white'
-                        : 'text-[#484d5e] hover:bg-white/60'
+                        ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                        : 'text-[#484d5e] hover:bg-[#eef1f6]/75'
                     }`}
                   >
                     {sheet.label}
@@ -1022,10 +1025,10 @@ export default function App() {
           )}
 
           {/* Unified Compact Bottom Viewport Dock (Zero backdrop-blur over WebGL) */}
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 max-w-[96%] bg-[#f8f9fb]/58 border border-[#cfd6e3]/70 rounded-lg shadow-sm px-1.5 py-0.5 flex items-center gap-1.5 overflow-x-auto">
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 max-w-[96%] bg-[#e3e7ee]/82 border border-[#c0c8d6]/80 rounded-lg shadow-sm px-1.5 py-0.5 flex items-center gap-1.5 overflow-x-auto">
             {/* Camera View Presets */}
             <div className="flex items-center gap-0.5 shrink-0">
-              <Camera className="w-3 h-3 text-[#666b7d] mr-0.5" />
+              <Camera className="w-3 h-3 text-[#5b6072] mr-0.5" />
               {cameraButtons.map((btn) => (
                 <button
                   key={btn.id}
@@ -1033,8 +1036,8 @@ export default function App() {
                   onClick={() => handleCameraPreset(btn.id)}
                   className={`px-1.5 py-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
                     activeCamera === btn.id
-                      ? 'bg-[#2f2a48]/90 text-white'
-                      : 'text-[#484d5e] hover:bg-white/60'
+                      ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                      : 'text-[#424758] hover:bg-[#eef1f6]/70'
                   }`}
                 >
                   {btn.label}
@@ -1042,17 +1045,17 @@ export default function App() {
               ))}
             </div>
 
-            <div className="w-px h-3.5 bg-[#dce1ec]/80 shrink-0" />
+            <div className="w-px h-3.5 bg-[#c5ccd9]/80 shrink-0" />
 
             {/* Perspective / Orthographic Toggle */}
-            <div className="flex items-center gap-0.5 bg-[#eceff5]/70 p-0.5 rounded shrink-0">
+            <div className="flex items-center gap-0.5 bg-[#d4dae5]/80 p-0.5 rounded shrink-0">
               <button
                 type="button"
                 onClick={() => setProjection('perspective')}
                 className={`px-1.5 py-0.5 text-[10px] font-medium rounded whitespace-nowrap ${
                   projection === 'perspective'
-                    ? 'bg-white/90 text-[#1c1d26] shadow-xs'
-                    : 'text-[#5c6173] hover:text-[#1c1d26]'
+                    ? 'bg-[#eceff4] text-[#1f222e] shadow-xs'
+                    : 'text-[#555a6c] hover:text-[#1f222e]'
                 }`}
               >
                 Persp
@@ -1062,22 +1065,22 @@ export default function App() {
                 onClick={() => setProjection('orthographic')}
                 className={`px-1.5 py-0.5 text-[10px] font-medium rounded whitespace-nowrap ${
                   projection === 'orthographic'
-                    ? 'bg-white/90 text-[#1c1d26] shadow-xs'
-                    : 'text-[#5c6173] hover:text-[#1c1d26]'
+                    ? 'bg-[#eceff4] text-[#1f222e] shadow-xs'
+                    : 'text-[#555a6c] hover:text-[#1f222e]'
                 }`}
               >
                 Ortho
               </button>
             </div>
 
-            <div className="w-px h-3.5 bg-[#dce1ec]/80 shrink-0" />
+            <div className="w-px h-3.5 bg-[#c5ccd9]/80 shrink-0" />
 
             {/* Rig Animation Controls */}
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsPlaying((p) => !p)}
-                className="p-1 rounded bg-[#eceff5]/75 text-[#1c1d26] hover:bg-white/80"
+                className="p-1 rounded bg-[#d4dae5]/80 text-[#1f222e] hover:bg-[#eceff4]"
                 title={isPlaying ? t('Pause Animation', 'Jeda Animasi') : t('Play Animation', 'Putar Animasi')}
               >
                 {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
@@ -1095,7 +1098,7 @@ export default function App() {
                   }
                 }}
                 aria-label={t('Character Pose and Animation', 'Pose dan Animasi Karakter')}
-                className="px-1.5 py-0.5 text-[10px] font-medium bg-white/75 border border-[#d6dce7]/80 rounded text-[#1c1d26] focus:outline-none focus:border-[#2f2a48]"
+                className="px-1.5 py-0.5 text-[10px] font-medium bg-[#eaedf3] border border-[#c5ccd9]/85 rounded text-[#1f222e] focus:outline-none focus:border-[#322d4c]"
               >
                 {savedPoses.length > 0 && (
                   <optgroup label={t('Saved Poses', 'Pose Tersimpan')}>
@@ -1125,7 +1128,7 @@ export default function App() {
                 value={animSpeed}
                 onChange={(e) => setAnimSpeed(parseFloat(e.target.value))}
                 aria-label={t('Animation Speed', 'Kecepatan Animasi')}
-                className="px-1 py-0.5 text-[10px] font-mono-tabular bg-white/75 border border-[#d6dce7]/80 rounded text-[#484d5e]"
+                className="px-1 py-0.5 text-[10px] font-mono-tabular bg-[#eaedf3] border border-[#c5ccd9]/85 rounded text-[#484d5e]"
               >
                 <option value={0.5}>0.5x</option>
                 <option value={1.0}>1.0x</option>
@@ -1133,7 +1136,7 @@ export default function App() {
               </select>
             </div>
 
-            <div className="w-px h-3.5 bg-[#dce1ec]/80 shrink-0" />
+            <div className="w-px h-3.5 bg-[#c5ccd9]/80 shrink-0" />
 
             {/* Studio Toggles */}
             <div className="flex items-center gap-0.5 shrink-0">
@@ -1142,8 +1145,8 @@ export default function App() {
                 onClick={() => setShowJointView((v) => !v)}
                 className={`px-1.5 py-0.5 rounded transition-colors flex items-center gap-1 text-[10px] font-medium whitespace-nowrap ${
                   showJointView
-                    ? 'bg-[#2f2a48]/90 text-white'
-                    : 'text-[#4f5466] hover:bg-white/60'
+                    ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                    : 'text-[#484d5e] hover:bg-[#eef1f6]/70'
                 }`}
                 title={t('View Joint: Stickman Dummy 13 Skeleton & Joint Dots', 'Lihat Sendi: Kerangka Stickman Dummy 13 & Titik Sendi')}
               >
@@ -1155,8 +1158,8 @@ export default function App() {
                 onClick={() => setShowSkeleton((s) => !s)}
                 className={`p-1 rounded transition-colors ${
                   showSkeleton
-                    ? 'bg-[#2f2a48]/90 text-white'
-                    : 'text-[#4f5466] hover:bg-white/60'
+                    ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                    : 'text-[#484d5e] hover:bg-[#eef1f6]/70'
                 }`}
                 title={t('Toggle Humanoid Skeleton Lines', 'Tampilkan Garis Tulang Humanoid')}
               >
@@ -1166,7 +1169,7 @@ export default function App() {
                 type="button"
                 onClick={() => setShowGrid((g) => !g)}
                 className={`p-1 rounded transition-colors ${
-                  showGrid ? 'bg-[#2f2a48]/90 text-white' : 'text-[#4f5466] hover:bg-white/60'
+                  showGrid ? 'bg-[#322d4c]/90 text-[#eef1f7]' : 'text-[#484d5e] hover:bg-[#eef1f6]/70'
                 }`}
                 title={t('Toggle Studio Floor Grid', 'Tampilkan Grid Lantai Studio')}
               >
@@ -1177,8 +1180,8 @@ export default function App() {
                 onClick={() => setTurntableSpin((s) => !s)}
                 className={`p-1 rounded transition-colors ${
                   turntableSpin
-                    ? 'bg-[#2f2a48]/90 text-white'
-                    : 'text-[#4f5466] hover:bg-white/60'
+                    ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                    : 'text-[#484d5e] hover:bg-[#eef1f6]/70'
                 }`}
                 title={t('Toggle 360° Turntable Spin', 'Putar Otomatis 360°')}
               >
@@ -1189,8 +1192,8 @@ export default function App() {
                 onClick={() => setShowReference((r) => !r)}
                 className={`p-1 rounded transition-colors ${
                   showReference
-                    ? 'bg-[#2f2a48]/90 text-white'
-                    : 'text-[#4f5466] hover:bg-white/60'
+                    ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                    : 'text-[#484d5e] hover:bg-[#eef1f6]/70'
                 }`}
                 title={t('Toggle Reference Sheet Compare', 'Bandingkan Lembar Referensi')}
               >
@@ -1199,7 +1202,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setInspectorOpen((o) => !o)}
-                className="p-1 rounded text-[#4f5466] hover:bg-white/60 transition-colors"
+                className="p-1 rounded text-[#484d5e] hover:bg-[#eef1f6]/70 transition-colors"
                 title={inspectorOpen ? t('Hide Inspector (H)', 'Sembunyikan Panel (H)') : t('Show Inspector (H)', 'Tampilkan Panel (H)')}
               >
                 {inspectorOpen ? (
@@ -1214,20 +1217,20 @@ export default function App() {
 
         {/* Collapsible Right Studio Inspector */}
         {inspectorOpen && (
-          <aside className="w-[348px] shrink-0 h-full bg-[#f8f9fb] border-l border-[#d6dce7] flex flex-col overflow-hidden z-10">
-            <div className="px-4 py-3 border-b border-[#e3e7f0] flex items-center justify-between shrink-0">
+          <aside className="w-[348px] shrink-0 h-full bg-[#e3e7ee] border-l border-[#c5ccd9] flex flex-col overflow-hidden z-10">
+            <div className="px-4 py-3 border-b border-[#cfd6e2] flex items-center justify-between shrink-0">
               <div>
-                <h2 className="text-[14px] font-semibold text-[#1c1d26]">
+                <h2 className="text-[14px] font-semibold text-[#1f222e]">
                   {navItems.find((n) => n.id === activeTab)?.label}
                 </h2>
-                <p className="text-[11px] text-[#6d7285] mt-0.5">
+                <p className="text-[11px] text-[#5e6375] mt-0.5">
                   {config.name} · {t('11 Body Modules · Humanoid Rig', '11 Modul Tubuh · Rig Humanoid')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setInspectorOpen(false)}
-                className="p-1.5 rounded-md text-[#666b7d] hover:text-[#1c1d26] hover:bg-[#eceff5]"
+                className="p-1.5 rounded-md text-[#555a6c] hover:text-[#1f222e] hover:bg-[#d5dbe6]"
                 title={t('Collapse Inspector (H)', 'Tutup Panel (H)')}
               >
                 <PanelRightClose className="w-4 h-4" />

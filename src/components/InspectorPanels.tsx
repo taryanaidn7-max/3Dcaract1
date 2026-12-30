@@ -726,7 +726,7 @@ export function BodyFacePanel({
               'Setiap bagian anatomi adalah grup mesh 3D independen pada kerangka humanoid. Aktif/nonaktifkan layer untuk memeriksa setiap bagian.',
             )}
           </p>
-          <div className="divide-y divide-[#e8ebf2] border border-[#dfe4ee] rounded-lg bg-white overflow-hidden">
+          <div className="divide-y divide-[#c8d0de] border border-[#c5ccd9] rounded-lg bg-[#eceff4] overflow-hidden">
             {moduleList.map((item) => {
               const isVis = config.visibleModules[item.key];
               return (
@@ -818,7 +818,7 @@ export function HairPanel({
   return (
     <div>
       {/* Quick Bar: Tanpa Rambut & Import GLB Hair */}
-      <div className="mb-3 p-2.5 bg-white border border-[#dce1ec] rounded-xl space-y-2">
+      <div className="mb-3 p-2.5 bg-[#dce1eb] border border-[#c5ccd9] rounded-xl space-y-2">
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
@@ -891,7 +891,7 @@ export function HairPanel({
             return (
               <div
                 key={att.id}
-                className="p-2.5 bg-white border border-[#d8deea] rounded-xl space-y-2"
+                className="p-2.5 bg-[#dce1eb] border border-[#c5ccd9] rounded-xl space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -922,14 +922,14 @@ export function HairPanel({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#eceff5]">
+                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#d4dae5]">
                   <button
                     type="button"
                     onClick={() => setGlbCardMode((m) => ({ ...m, [att.id]: 'pos' }))}
                     className={`py-1 text-[11px] font-semibold rounded-md transition-colors ${
                       cardTab === 'pos'
-                        ? 'bg-white text-[#1c1d26] shadow-xs'
-                        : 'text-[#5b6072] hover:text-[#1c1d26]'
+                        ? 'bg-[#eceff4] text-[#1f222e] shadow-xs'
+                        : 'text-[#4f5466] hover:text-[#1f222e]'
                     }`}
                   >
                     {t('Position & Jog', 'Posisi & Jog')}
@@ -1064,8 +1064,8 @@ export function HairPanel({
               onClick={setNoHair}
               className={`w-full px-3 py-2 text-[12px] font-semibold rounded-lg border text-left transition-colors flex items-center justify-between ${
                 isNoHair
-                  ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                  : 'bg-white text-[#2e313e] border-[#dde2ec] hover:border-[#b9c1d2] hover:bg-[#f2f4f8]'
+                  ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                  : 'bg-[#eceff4] text-[#2e313e] border-[#c8d0de] hover:border-[#a7b2c7] hover:bg-[#dfe4ee]'
               }`}
             >
               <span>{t('No Hair (Bald)', 'Tanpa Rambut')}</span>
@@ -1085,7 +1085,7 @@ export function HairPanel({
                 <SectionTitle
                   title={
                     group === 'ref30'
-                      ? t('Reference Hairstyles (#01–#52)', 'Koleksi Model Rambut (#01–#52)')
+                      ? t('Reference Hairstyles (#01–#115)', 'Koleksi Model Rambut (#01–#115)')
                       : group === 'male'
                         ? t('Male Hairstyles', 'Gaya Rambut Pria')
                         : t('Female Hairstyles', 'Gaya Rambut Wanita')
@@ -1116,8 +1116,8 @@ export function HairPanel({
                         }
                         className={`px-2.5 py-2 text-[12px] font-medium rounded-lg border text-left transition-colors truncate ${
                           isMatch
-                            ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                            : 'bg-white text-[#2e313e] border-[#dde2ec] hover:border-[#b9c1d2] hover:bg-[#f2f4f8]'
+                            ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                            : 'bg-[#eceff4] text-[#2e313e] border-[#c8d0de] hover:border-[#a7b2c7] hover:bg-[#dfe4ee]'
                         }`}
                       >
                         {preset.label}
@@ -1263,6 +1263,69 @@ export function HairPanel({
               { id: 'ref_50_airy_low_twintails', label: t('#50 Airy Low Twintails', '#50 Kuncir Dua Rendah') },
               { id: 'ref_51_windswept_blonde', label: t('#51 Windswept Spikes', '#51 Spike Angin Pirang') },
               { id: 'ref_52_petal_layered_bob', label: t('#52 Petal Layered Bob', '#52 Bob Kelopak Daun') },
+              { id: 'ref_53_hime_blunt_flare', label: t('#53 Hime Blunt Flare', '#53 Hime Poni Rata Flare') },
+              { id: 'ref_54_high_topknot_bun', label: t('#54 Swept High Topknot', '#54 Sanggul Tinggi Rapi') },
+              { id: 'ref_55_messy_side_bun', label: t('#55 Wispy Side Mini-Bun', '#55 Sanggul Samping Mini') },
+              { id: 'ref_56_retro_flip_long', label: t('#56 Retro Swoop Long', '#56 Panjang Poni Retro') },
+              { id: 'ref_57_visor_flame_topknot', label: t('#57 Visor Flame Topknot', '#57 Visor Topknot Panjang') },
+              { id: 'ref_58_wavy_side_part_long', label: t('#58 Wavy Side-Part Long', '#58 Panjang Belah Samping') },
+              { id: 'ref_59_center_drape_waves', label: t('#59 Center-Part Flowing Waves', '#59 Gelombang Belah Tengah') },
+              { id: 'ref_60_soft_bangs_side_braid', label: t('#60 Soft Bangs Side Braid', '#60 Kepang Samping Poni') },
+              { id: 'ref_61_leaf_petal_bob', label: t('#61 Leaf Petal Short Bob', '#61 Bob Pendek Kelopak') },
+              { id: 'ref_62_high_pony_feathered', label: t('#62 High Pony Feathered', '#62 Kuncir Tinggi Feather') },
+              { id: 'ref_63_slick_center_tendrils', label: t('#63 Sleek Center Tendrils', '#63 Belah Tengah Helaian') },
+              { id: 'ref_64_tall_waterfall_pony', label: t('#64 Waterfall High Ponytail', '#64 Kuncir Air Terjun') },
+              { id: 'ref_65_dome_bob_micro', label: t('#65 Dome Bob Micro-Bangs', '#65 Bob Kubah Poni Pendek') },
+              { id: 'ref_66_sculpted_cloud_curls', label: t('#66 Sculpted Cloud Curls', '#66 Keriting Awan Tebal') },
+              { id: 'ref_67_parted_wavy_short', label: t('#67 Parted Wavy Short', '#67 Bob Gelombang Pendek') },
+              { id: 'ref_68_tall_beehive_updo', label: t('#68 Tall Beehive Updo', '#68 Sanggul Beehive Tinggi') },
+              { id: 'ref_69_braided_crown_chignon', label: t('#69 Braided Crown Chignon', '#69 Kepang Mahkota Sanggul') },
+              { id: 'ref_70_side_swept_low_braid', label: t('#70 Side-Swept Low Braid', '#70 Kepang Rendah Samping') },
+              { id: 'ref_71_puff_bangs_twin_braids', label: t('#71 Puff Bangs Twin Braids', '#71 Poni Puff Kepang Dua') },
+              { id: 'ref_72_feathered_low_braid', label: t('#72 Feathered Low Braid', '#72 Kepang Tengkuk Halus') },
+              { id: 'ref_73_sleek_parted_waves', label: t('#73 Sleek Center Waves', '#73 Gelombang Halus Tengah') },
+              { id: 'ref_74_male_shonen_messy_crop', label: t('#74 Male Shonen Ahoge', '#74 Pria Shonen Ahoge') },
+              { id: 'ref_75_male_wild_spiky_shaggy', label: t('#75 Male Wild Spiky Shaggy', '#75 Pria Spike Shaggy') },
+              { id: 'ref_76_male_chunky_side_bangs', label: t('#76 Male Chunky Two-Block', '#76 Pria Poni Tebal Miring') },
+              { id: 'ref_77_male_slick_back_textured', label: t('#77 Male Slick Back Pomp', '#77 Pria Slick Back Rapi') },
+              { id: 'ref_78_male_halfback_mullet', label: t('#78 Male Half-Back Mullet', '#78 Pria Mullet Half-Back') },
+              { id: 'ref_79_male_sharp_quiff_fade', label: t('#79 Male Sharp Quiff Fade', '#79 Pria Quiff Fade Tajam') },
+              { id: 'ref_80_male_middle_part_feathered', label: t('#80 Male Center Curtain', '#80 Pria Belah Tengah Feather') },
+              { id: 'ref_81_male_windswept_flame_crop', label: t('#81 Male Windswept Flame', '#81 Pria Jambul Angin') },
+              { id: 'ref_82_male_bubble_afro_puff', label: t('#82 Male Bubble Afro Puff', '#82 Pria Afro Bubble') },
+              { id: 'ref_83_male_retro_cowlick_crop', label: t('#83 Male Retro Cowlick', '#83 Pria Retro Cowlick') },
+              { id: 'ref_84_male_spiky_fade_crest', label: t('#84 Male Spiky Fade Crest', '#84 Pria Spike Fade Atas') },
+              { id: 'ref_85_male_clean_pompadour_box', label: t('#85 Male Clean Box Pompadour', '#85 Pria Pompadour Box') },
+              { id: 'ref_86_male_ringlet_curl_top', label: t('#86 Male Ringlet Coil Top', '#86 Pria Ikal Ringlet Atas') },
+              { id: 'ref_87_male_curly_box_fade', label: t('#87 Male Curly Box Fade', '#87 Pria Curly Box Fade') },
+              { id: 'ref_88_male_messy_spiky_tuft', label: t('#88 Male Messy Spiky Short', '#88 Pria Spike Acak Pendek') },
+              { id: 'ref_89_soft_scallop_wavy_lob', label: t('#89 Scallop Wavy Lob', '#89 Lob Poni Kerang') },
+              { id: 'ref_90_retro_flip_lob', label: t('#90 Retro Side-Flip Lob', '#90 Lob Retro Tebal') },
+              { id: 'ref_91_fluffy_bell_bob', label: t('#91 Fluffy Bell Bob', '#91 Bob Lonceng Tebal') },
+              { id: 'ref_92_layered_wolf_shag', label: t('#92 Layered Wolf Shag', '#92 Wolf Shag Pendek') },
+              { id: 'ref_93_high_pony_layered_bangs', label: t('#93 Layered High Ponytail', '#93 Kuncir Tinggi Tebal') },
+              { id: 'ref_94_double_space_buns_blunt', label: t('#94 Double Space Buns Blunt', '#94 Sanggul Dua Poni Rata') },
+              { id: 'ref_95_p3_winged_side_pomp', label: t('#95 Male Winged Side-Pomp', '#95 Pria Pomp Sayap') },
+              { id: 'ref_96_p3_textured_halfup_shag', label: t('#96 Male Textured Half-Up', '#96 Pria Shag Half-Up') },
+              { id: 'ref_97_p3_executive_quiff', label: t('#97 Male Executive Quiff', '#97 Pria Quiff Eksekutif') },
+              { id: 'ref_98_p3_side_part_beard', label: t('#98 Male Short + Full Beard', '#98 Pria Pendek + Jenggot') },
+              { id: 'ref_99_p3_swept_wave_tendrils', label: t('#99 Male Wave + Tendrils', '#99 Pria Wave + Helaian') },
+              { id: 'ref_100_p3_widow_peak_pomp', label: t('#100 Male Widow Peak Pomp', '#100 Pria Pomp Widow Peak') },
+              { id: 'ref_101_p3_short_crest_taper', label: t('#101 Male Short Crest Taper', '#101 Pria Pendek Crest') },
+              { id: 'ref_102_p3_textured_crop_fade', label: t('#102 Male Crop High-Fade', '#102 Pria Crop High Fade') },
+              { id: 'ref_103_p3_slick_ribbed_cornrow', label: t('#103 Male Slick Ribbed Back', '#103 Pria Slick Bergaris') },
+              { id: 'ref_104_p3_fluffy_retro_shag', label: t('#104 Male Retro Wing Shag', '#104 Pria Shag Retro Wing') },
+              { id: 'ref_105_p3_layered_quiff_fade', label: t('#105 Male Multi-Blade Quiff', '#105 Pria Quiff Blade Fade') },
+              { id: 'ref_106_p3_halfback_wavy_mullet', label: t('#106 Male Mullet + Tendril', '#106 Pria Mullet Helaian') },
+              { id: 'ref_107_p3_spiky_slick_brushup', label: t('#107 Male Spiky Brush-Up', '#107 Pria Brush-Up Spike') },
+              { id: 'ref_108_p3_chunky_side_ahoge', label: t('#108 Male Chunky Crop Ahoge', '#108 Pria Poni Miring Ahoge') },
+              { id: 'ref_109_p3_fluffy_retro_perm_lob', label: t('#109 Retro Wave Lob', '#109 Lob Wave Retro Tebal') },
+              { id: 'ref_110_p3_sleek_blunt_part_bob', label: t('#110 Sleek Blunt Part Bob', '#110 Bob Rata Belah Tengah') },
+              { id: 'ref_111_p3_ariel_swoop_long', label: t('#111 High-Swoop Long', '#111 Panjang Jambul Ombak') },
+              { id: 'ref_112_p3_layered_wispy_long', label: t('#112 Wispy Layered Long', '#112 Panjang Layer Wispy') },
+              { id: 'ref_113_p3_soft_shonen_bowl_ahoge', label: t('#113 Male Soft Fringe Ahoge', '#113 Pria Poni Halus Ahoge') },
+              { id: 'ref_114_p3_classic_part_taper', label: t('#114 Male Classic Part Short', '#114 Pria Belah Rapi Pendek') },
+              { id: 'ref_115_p3_wild_spiky_anime_hero', label: t('#115 Male Wild Anime Hero', '#115 Pria Hero Spike Acak') },
               { id: 'male_parted_center', label: 'Belah 2 (Center)' },
               { id: 'male_vegeta_front', label: 'Vegeta Peak' },
               { id: 'male_side_part', label: 'Belah Miring (7:3)' },
@@ -1494,8 +1557,8 @@ export function WardrobePanel({ config, onChange }: WardrobePanelProps) {
             onClick={() => setCategory(cat.id)}
             className={`rounded-md px-2 py-1 text-[10px] font-medium transition border ${
               active
-                ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                : 'bg-white text-[#4f5466] border-[#d6dce7] hover:bg-[#eef1f7] hover:text-[#1c1d26]'
+                ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                : 'bg-[#eceff4] text-[#454a5c] border-[#c5ccd9] hover:bg-[#dfe4ee] hover:text-[#1f222e]'
             }`}
           >
             {wardrobeCategoryLabel(cat.id)}
@@ -2023,12 +2086,12 @@ export function AssetsLibraryPanel({
               value={config.name}
               onChange={(e) => onRenameCharacter(e.target.value)}
               placeholder={t('Character name...', 'Nama karakter...')}
-              className="flex-1 px-2.5 py-2 text-[12px] bg-white border border-[#d6dce7] rounded-lg focus:outline-none focus:border-[#2f2a48]"
+              className="flex-1 px-2.5 py-2 text-[12px] bg-[#eceff4] border border-[#c5ccd9] rounded-lg focus:outline-none focus:border-[#322d4c]"
             />
             <button
               type="button"
               onClick={onSaveCharacter}
-              className="px-3 py-2 text-[12px] font-medium bg-[#2f2a48] text-white rounded-lg hover:bg-[#3f385f] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="px-3 py-2 text-[12px] font-medium bg-[#322d4c] text-[#eef1f7] rounded-lg hover:bg-[#3f385f] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Save className="w-3.5 h-3.5" /> {t('Save', 'Simpan')}
             </button>
@@ -2040,7 +2103,7 @@ export function AssetsLibraryPanel({
               type="button"
               disabled={isExporting}
               onClick={onExportGLB}
-              className="px-2.5 py-2 text-[12px] font-medium bg-[#2f2a48] text-white rounded-lg hover:bg-[#3f385f] disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5"
+              className="px-2.5 py-2 text-[12px] font-medium bg-[#322d4c] text-[#eef1f7] rounded-lg hover:bg-[#3f385f] disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" /> {t('Export GLB', 'Ekspor GLB')}
             </button>
@@ -2048,21 +2111,21 @@ export function AssetsLibraryPanel({
               type="button"
               disabled={isExporting}
               onClick={onExportModularGLB}
-              className="px-2.5 py-2 text-[12px] font-medium bg-white text-[#1c1d26] border border-[#cfd5e2] rounded-lg hover:bg-[#f1f3f8] disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5"
+              className="px-2.5 py-2 text-[12px] font-medium bg-[#eceff4] text-[#1f222e] border border-[#c0c8d6] rounded-lg hover:bg-[#dfe4ee] disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5"
             >
               <Package className="w-3.5 h-3.5" /> {t('Modular GLB', 'GLB Modular')}
             </button>
             <button
               type="button"
               onClick={onExportJSON}
-              className="px-2.5 py-2 text-[12px] font-medium bg-white text-[#1c1d26] border border-[#cfd5e2] rounded-lg hover:bg-[#f1f3f8] transition-colors flex items-center justify-center gap-1.5"
+              className="px-2.5 py-2 text-[12px] font-medium bg-[#eceff4] text-[#1f222e] border border-[#c0c8d6] rounded-lg hover:bg-[#dfe4ee] transition-colors flex items-center justify-center gap-1.5"
             >
               <FileJson className="w-3.5 h-3.5" /> {t('Export JSON', 'Ekspor JSON')}
             </button>
             <button
               type="button"
               onClick={() => onExportPNG(false)}
-              className="px-2.5 py-2 text-[12px] font-medium bg-white text-[#1c1d26] border border-[#cfd5e2] rounded-lg hover:bg-[#f1f3f8] transition-colors flex items-center justify-center gap-1.5"
+              className="px-2.5 py-2 text-[12px] font-medium bg-[#eceff4] text-[#1f222e] border border-[#c0c8d6] rounded-lg hover:bg-[#dfe4ee] transition-colors flex items-center justify-center gap-1.5"
             >
               <ImageIcon className="w-3.5 h-3.5" /> {t('Export PNG', 'Ekspor PNG')}
             </button>
@@ -2071,14 +2134,14 @@ export function AssetsLibraryPanel({
             <button
               type="button"
               onClick={() => onExportPNG(true)}
-              className="px-2.5 py-1.5 text-[11px] font-medium bg-white text-[#4b5063] border border-[#dce1eb] rounded-lg hover:bg-[#f1f3f8] transition-colors"
+              className="px-2.5 py-1.5 text-[11px] font-medium bg-[#eceff4] text-[#454a5c] border border-[#c5ccd9] rounded-lg hover:bg-[#dfe4ee] transition-colors"
             >
               {t('PNG (Transparent)', 'PNG (Transparan)')}
             </button>
             <button
               type="button"
               onClick={() => jsonInputRef.current?.click()}
-              className="px-2.5 py-1.5 text-[11px] font-medium bg-white text-[#4b5063] border border-[#dce1eb] rounded-lg hover:bg-[#f1f3f8] transition-colors flex items-center justify-center gap-1"
+              className="px-2.5 py-1.5 text-[11px] font-medium bg-[#eceff4] text-[#454a5c] border border-[#c5ccd9] rounded-lg hover:bg-[#dfe4ee] transition-colors flex items-center justify-center gap-1"
             >
               <Upload className="w-3 h-3" /> {t('Import JSON', 'Impor JSON')}
             </button>
@@ -2108,7 +2171,7 @@ export function AssetsLibraryPanel({
               {savedCharacters.map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-center gap-2.5 p-2 bg-white border border-[#dfe4ee] rounded-lg"
+                  className="flex items-center gap-2.5 p-2 bg-[#eceff4] border border-[#c5ccd9] rounded-lg"
                 >
                   {entry.thumbnail ? (
                     <img
@@ -2167,7 +2230,7 @@ export function AssetsLibraryPanel({
                 key={preset.id}
                 type="button"
                 onClick={() => onLoadCharacter(preset)}
-                className="px-2.5 py-2 text-[12px] font-medium bg-white text-[#2b2e3b] border border-[#dde2ec] rounded-lg hover:border-[#2f2a48] hover:bg-[#f4f5f9] text-left truncate transition-colors"
+                className="px-2.5 py-2 text-[12px] font-medium bg-[#eceff4] text-[#2b2e3b] border border-[#c8d0de] rounded-lg hover:border-[#322d4c] hover:bg-[#dfe4ee] text-left truncate transition-colors"
               >
                 {preset.name}
               </button>
@@ -2194,7 +2257,7 @@ export function AssetsLibraryPanel({
             <select
               value={catFilter}
               onChange={(e) => setCatFilter(e.target.value as ModularSlotCategory | 'all')}
-              className="w-full px-2.5 py-2 text-[12px] bg-white border border-[#d6dce7] rounded-lg text-[#1c1d26] focus:outline-none focus:border-[#2f2a48]"
+              className="w-full px-2.5 py-2 text-[12px] bg-[#eceff4] border border-[#c5ccd9] rounded-lg text-[#1f222e] focus:outline-none focus:border-[#322d4c]"
             >
               <option value="all">{t('assets/ (All Modular Folders)', 'assets/ (Semua Folder Modular)')}</option>
               <option value="body">assets/body/</option>
@@ -2218,7 +2281,7 @@ export function AssetsLibraryPanel({
             {filteredAssets.map((item) => (
               <div
                 key={item.id}
-                className="p-2.5 bg-white border border-[#e0e4ee] rounded-lg hover:border-[#b8c0d2] transition-colors"
+                className="p-2.5 bg-[#eceff4] border border-[#c8d0de] rounded-lg hover:border-[#a7b2c7] transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -2266,7 +2329,7 @@ export function AssetsLibraryPanel({
               <select
                 value={uploadCat}
                 onChange={(e) => setUploadCat(e.target.value as ModularSlotCategory)}
-                className="w-full px-2.5 py-2 text-[12px] bg-white border border-[#d6dce7] rounded-lg"
+                className="w-full px-2.5 py-2 text-[12px] bg-[#eceff4] border border-[#c5ccd9] rounded-lg"
               >
                 <option value="hair/accessories">assets/hair/accessories/</option>
                 <option value="hair/front">assets/hair/front/</option>
@@ -2287,7 +2350,7 @@ export function AssetsLibraryPanel({
               <select
                 value={uploadBone}
                 onChange={(e) => setUploadBone(e.target.value as BoneAttachTarget)}
-                className="w-full px-2.5 py-2 text-[12px] bg-white border border-[#d6dce7] rounded-lg"
+                className="w-full px-2.5 py-2 text-[12px] bg-[#eceff4] border border-[#c5ccd9] rounded-lg"
               >
                 <option value="Head">Head</option>
                 <option value="Neck">Neck</option>
@@ -2306,7 +2369,7 @@ export function AssetsLibraryPanel({
             <button
               type="button"
               onClick={() => glbInputRef.current?.click()}
-              className="w-full py-2.5 px-3 text-[12px] font-medium bg-[#2f2a48] text-white rounded-lg hover:bg-[#3f385f] transition-colors flex items-center justify-center gap-2"
+              className="w-full py-2.5 px-3 text-[12px] font-medium bg-[#322d4c] text-[#eef1f7] rounded-lg hover:bg-[#3f385f] transition-colors flex items-center justify-center gap-2"
             >
               <FolderOpen className="w-4 h-4" /> {t('Choose .GLB / .GLTF File', 'Pilih File .GLB / .GLTF')}
             </button>
@@ -2336,14 +2399,14 @@ export function AssetsLibraryPanel({
                 return (
                   <div
                     key={att.id}
-                    className="p-2.5 bg-white border border-[#dfe4ee] rounded-lg space-y-2"
+                    className="p-2.5 bg-[#dce1eb] border border-[#c5ccd9] rounded-lg space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-[12px] font-semibold text-[#1c1d26] truncate">
+                        <div className="text-[12px] font-semibold text-[#1f222e] truncate">
                           {att.name}
                         </div>
-                        <div className="text-[11px] text-[#6b7082]">
+                        <div className="text-[11px] text-[#5e6375]">
                           {att.category} · {att.boneTarget}
                         </div>
                       </div>
@@ -2351,7 +2414,7 @@ export function AssetsLibraryPanel({
                         <button
                           type="button"
                           onClick={() => onUpdateAttachment(att.id, { visible: !att.visible })}
-                          className="p-1.5 text-[#525669] hover:text-[#1c1d26]"
+                          className="p-1.5 text-[#525669] hover:text-[#1f222e]"
                           title={t('Toggle Visibility', 'Tampilkan / Sembunyikan')}
                         >
                           {att.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -2367,14 +2430,14 @@ export function AssetsLibraryPanel({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#eceff5]">
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#d4dae5]">
                       <button
                         type="button"
                         onClick={() => setAssetCardMode((m) => ({ ...m, [att.id]: 'pos' }))}
                         className={`py-1 text-[11px] font-semibold rounded-md transition-colors ${
                           cardTab === 'pos'
-                            ? 'bg-white text-[#1c1d26] shadow-xs'
-                            : 'text-[#5b6072] hover:text-[#1c1d26]'
+                            ? 'bg-[#eceff4] text-[#1f222e] shadow-xs'
+                            : 'text-[#4f5466] hover:text-[#1f222e]'
                         }`}
                       >
                         {t('Position & Jog', 'Posisi & Jog')}
@@ -2384,8 +2447,8 @@ export function AssetsLibraryPanel({
                         onClick={() => setAssetCardMode((m) => ({ ...m, [att.id]: 'mat' }))}
                         className={`py-1 text-[11px] font-semibold rounded-md transition-colors ${
                           cardTab === 'mat'
-                            ? 'bg-[#2f2a48] text-white shadow-xs'
-                            : 'text-[#5b6072] hover:text-[#1c1d26]'
+                            ? 'bg-[#322d4c] text-[#eef1f7] shadow-xs'
+                            : 'text-[#4f5466] hover:text-[#1f222e]'
                         }`}
                       >
                         {t('Color & FX', 'Warna & Efek')}

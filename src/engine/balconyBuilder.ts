@@ -82,15 +82,15 @@ export function buildBalconyScene(
   nightTex.anisotropy = maxAniso;
 
   const deckTex = track(makeBalconyDeckTexture(maxAniso));
-  const matDeck = track(new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.72, metalness: 0 }));
-  const matConcrete = track(new THREE.MeshStandardMaterial({ color: '#c4bfb6', roughness: 0.86, metalness: 0.04 }));
+  const matDeck = track(new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.76, metalness: 0 }));
+  const matConcrete = track(new THREE.MeshStandardMaterial({ color: '#aba69c', roughness: 0.88, metalness: 0.03 }));
   const matGlass = track(
     new THREE.MeshStandardMaterial({
-      color: '#cce7f4',
-      roughness: 0.15,
-      metalness: 0.1,
+      color: '#bed8e6',
+      roughness: 0.18,
+      metalness: 0.08,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.25,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
@@ -180,10 +180,10 @@ export function buildBalconyScene(
   // Open-air panoramic coastal bay view directly outward across the railing!
   const backdropGeo = track(new THREE.PlaneGeometry(13.6, 7.65));
   const windowDayMat = track(
-    new THREE.MeshBasicMaterial({ map: dayTex, transparent: true, opacity: 1, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: dayTex, color: '#e2e7ed', transparent: true, opacity: 1, depthWrite: false }),
   );
   const windowNightMat = track(
-    new THREE.MeshBasicMaterial({ map: nightTex, transparent: true, opacity: 0, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: nightTex, color: '#dae0ec', transparent: true, opacity: 0, depthWrite: false }),
   );
   const windowTintMat = track(
     new THREE.MeshBasicMaterial({ color: '#ff9e5e', transparent: true, opacity: 0, depthWrite: false }),
@@ -207,10 +207,10 @@ export function buildBalconyScene(
     post.castShadow = true;
     const bulbMat = track(
       new THREE.MeshStandardMaterial({
-        color: '#fff4d4',
-        emissive: '#ffbe64',
-        emissiveIntensity: 1.5,
-        roughness: 0.25,
+        color: '#f2e5c4',
+        emissive: '#e8aa56',
+        emissiveIntensity: 1.05,
+        roughness: 0.3,
       }),
     );
     bollardBulbMats.push(bulbMat);
@@ -218,7 +218,7 @@ export function buildBalconyScene(
     lanternHead.position.set(bx, 0.50, -1.04);
     const cap = new THREE.Mesh(track(new THREE.BoxGeometry(0.13, 0.025, 0.13)), decorCtx.matDarkSteel);
     cap.position.set(bx, 0.58, -1.04);
-    const pt = new THREE.PointLight('#ffc97a', 1.45, 5.2, 1.5);
+    const pt = new THREE.PointLight('#f5c073', 0.95, 5.2, 1.5);
     pt.position.set(bx, 0.62, -0.95);
     lanternLights.push(pt);
     roomGroup.add(post, lanternHead, cap, pt);
@@ -269,8 +269,8 @@ export function buildBalconyScene(
   const setLightState = (on: boolean) => {
     for (const l of lanternLights) l.visible = on;
     for (const m of bollardBulbMats) {
-      m.emissiveIntensity = on ? 1.65 : 0;
-      m.color.set(on ? '#fff4d4' : '#cbd0d6');
+      m.emissiveIntensity = on ? 1.05 : 0;
+      m.color.set(on ? '#f2e5c4' : '#bcc2c9');
     }
     itemManager.setLampStateAll(on);
   };

@@ -69,9 +69,9 @@ function makeMarbleCounterTexture(maxAniso: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f5f2ec';
+  ctx.fillStyle = '#e0dcd4';
   ctx.fillRect(0, 0, 512, 256);
-  ctx.strokeStyle = 'rgba(145, 138, 128, 0.22)';
+  ctx.strokeStyle = 'rgba(130, 122, 112, 0.24)';
   ctx.lineWidth = 2.2;
   for (let i = 0; i < 12; i++) {
     ctx.beginPath();
@@ -94,7 +94,7 @@ function makeWallClockDialTexture(maxAniso: number): THREE.CanvasTexture {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#faf7f1';
+  ctx.fillStyle = '#e7e1d6';
   ctx.beginPath();
   ctx.arc(128, 128, 124, 0, Math.PI * 2);
   ctx.fill();
@@ -222,10 +222,10 @@ function makeLivingRugTexture(maxAniso: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 320;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#ece4d7';
+  ctx.fillStyle = '#d7cec0';
   ctx.fillRect(0, 0, 512, 320);
 
-  ctx.strokeStyle = '#8fa396';
+  ctx.strokeStyle = '#7e9386';
   ctx.lineWidth = 14;
   ctx.strokeRect(20, 20, 472, 280);
 
@@ -408,28 +408,28 @@ export function createDecorLibraryContext(maxAniso: number): DecorLibraryContext
   const marbleTex = track(makeMarbleCounterTexture(maxAniso));
   const clockDialTex = track(makeWallClockDialTexture(maxAniso));
 
-  const matTrim = track(new THREE.MeshStandardMaterial({ color: '#f6f1e9', roughness: 0.58, metalness: 0.0 }));
-  const matOak = track(new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.54, metalness: 0.02 }));
-  const matDarkOak = track(new THREE.MeshStandardMaterial({ map: darkOakTex, roughness: 0.58, metalness: 0.02 }));
-  const matBrass = track(new THREE.MeshStandardMaterial({ color: '#d4af64', roughness: 0.24, metalness: 0.88 }));
-  const matMetal = track(new THREE.MeshStandardMaterial({ color: '#3b414c', roughness: 0.34, metalness: 0.78 }));
-  const matDarkSteel = track(new THREE.MeshStandardMaterial({ color: '#313742', roughness: 0.36, metalness: 0.75 }));
-  const matSteel = track(new THREE.MeshStandardMaterial({ color: '#cfd4dc', roughness: 0.24, metalness: 0.88 }));
-  const matAluminum = track(new THREE.MeshStandardMaterial({ color: '#ced3db', roughness: 0.28, metalness: 0.85 }));
-  const matFabricCream = track(new THREE.MeshStandardMaterial({ color: '#f5efe6', roughness: 0.92, metalness: 0.0 }));
-  const matDuvet = track(new THREE.MeshStandardMaterial({ color: '#8ba393', roughness: 0.9, metalness: 0.0 }));
-  const matPillowAccent = track(new THREE.MeshStandardMaterial({ color: '#d6a488', roughness: 0.9, metalness: 0.0 }));
-  const matPot = track(new THREE.MeshStandardMaterial({ color: '#c47452', roughness: 0.86 }));
+  const matTrim = track(new THREE.MeshStandardMaterial({ color: '#ddd4c6', roughness: 0.68, metalness: 0.0 }));
+  const matOak = track(new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.56, metalness: 0.02 }));
+  const matDarkOak = track(new THREE.MeshStandardMaterial({ map: darkOakTex, roughness: 0.6, metalness: 0.02 }));
+  const matBrass = track(new THREE.MeshStandardMaterial({ color: '#c49f58', roughness: 0.28, metalness: 0.84 }));
+  const matMetal = track(new THREE.MeshStandardMaterial({ color: '#3b414c', roughness: 0.36, metalness: 0.74 }));
+  const matDarkSteel = track(new THREE.MeshStandardMaterial({ color: '#313742', roughness: 0.38, metalness: 0.72 }));
+  const matSteel = track(new THREE.MeshStandardMaterial({ color: '#b7bec8', roughness: 0.28, metalness: 0.82 }));
+  const matAluminum = track(new THREE.MeshStandardMaterial({ color: '#b4bcc6', roughness: 0.32, metalness: 0.80 }));
+  const matFabricCream = track(new THREE.MeshStandardMaterial({ color: '#ddd4c5', roughness: 0.94, metalness: 0.0 }));
+  const matDuvet = track(new THREE.MeshStandardMaterial({ color: '#829a8a', roughness: 0.92, metalness: 0.0 }));
+  const matPillowAccent = track(new THREE.MeshStandardMaterial({ color: '#cc9b80', roughness: 0.9, metalness: 0.0 }));
+  const matPot = track(new THREE.MeshStandardMaterial({ color: '#ba6c4c', roughness: 0.86 }));
   const matSoil = track(new THREE.MeshStandardMaterial({ color: '#3e2d20', roughness: 0.98 }));
-  const matLeaf1 = track(new THREE.MeshStandardMaterial({ color: '#5c8d55', roughness: 0.65, side: THREE.DoubleSide }));
-  const matLeaf2 = track(new THREE.MeshStandardMaterial({ color: '#477643', roughness: 0.62, side: THREE.DoubleSide }));
-  const matCabinetSage = track(new THREE.MeshStandardMaterial({ color: '#8ca394', roughness: 0.62, metalness: 0.02 }));
-  const matCabinetTrim = track(new THREE.MeshStandardMaterial({ color: '#799182', roughness: 0.65, metalness: 0.02 }));
-  const matMarble = track(new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.26, metalness: 0.04 }));
-  const matCeramic = track(new THREE.MeshStandardMaterial({ color: '#faf7f2', roughness: 0.24, metalness: 0.02 }));
-  const matCushion = track(new THREE.MeshStandardMaterial({ color: '#7c96a4', roughness: 0.88 }));
-  const matFridge = track(new THREE.MeshStandardMaterial({ color: '#dce4df', roughness: 0.30, metalness: 0.18 }));
-  const matFridgeTrim = track(new THREE.MeshStandardMaterial({ color: '#c8d3cc', roughness: 0.34, metalness: 0.2 }));
+  const matLeaf1 = track(new THREE.MeshStandardMaterial({ color: '#588652', roughness: 0.68, side: THREE.DoubleSide }));
+  const matLeaf2 = track(new THREE.MeshStandardMaterial({ color: '#457141', roughness: 0.65, side: THREE.DoubleSide }));
+  const matCabinetSage = track(new THREE.MeshStandardMaterial({ color: '#82988a', roughness: 0.66, metalness: 0.02 }));
+  const matCabinetTrim = track(new THREE.MeshStandardMaterial({ color: '#708778', roughness: 0.68, metalness: 0.02 }));
+  const matMarble = track(new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.34, metalness: 0.03 }));
+  const matCeramic = track(new THREE.MeshStandardMaterial({ color: '#dfe3e6', roughness: 0.34, metalness: 0.02 }));
+  const matCushion = track(new THREE.MeshStandardMaterial({ color: '#758e9b', roughness: 0.90 }));
+  const matFridge = track(new THREE.MeshStandardMaterial({ color: '#c8d1cc', roughness: 0.38, metalness: 0.14 }));
+  const matFridgeTrim = track(new THREE.MeshStandardMaterial({ color: '#b4c0b9', roughness: 0.40, metalness: 0.16 }));
   const matGallon = track(
     new THREE.MeshStandardMaterial({
       color: '#73b8f0',
@@ -1334,7 +1334,7 @@ export function spawnDecorItem(
 
       const tableRunner = new THREE.Mesh(
         track(new THREE.BoxGeometry(dtW - 0.12, 0.006, 0.28)),
-        track(new THREE.MeshStandardMaterial({ color: '#f3ede2', roughness: 0.94 })),
+        track(new THREE.MeshStandardMaterial({ color: '#dad2c4', roughness: 0.95 })),
       );
       tableRunner.position.y = dtH + 0.003;
       group.add(tableRunner);
@@ -2044,8 +2044,8 @@ export function spawnDecorItem(
 
       const curtainMat = track(
         new THREE.MeshStandardMaterial({
-          color: '#e7f0ec',
-          roughness: 0.72,
+          color: '#cfdcd7',
+          roughness: 0.78,
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.88,
@@ -2314,6 +2314,160 @@ export function spawnDecorItem(
       instance.updateEffects = (_dt, elapsed) => {
         foliage.rotation.z = Math.sin(elapsed * 1.4 + uid.length) * 0.025;
       };
+      break;
+    }
+
+    case 'shop_display': {
+      const sdW = 1.38;
+      const sdD = 0.48;
+      const base = new THREE.Mesh(track(new THREE.BoxGeometry(sdW, 0.36, sdD)), ctx.matTrim);
+      base.position.y = 0.18;
+      base.castShadow = true;
+      base.receiveShadow = true;
+
+      const plinth = new THREE.Mesh(track(new THREE.BoxGeometry(sdW - 0.06, 0.05, sdD - 0.04)), ctx.matDarkSteel);
+      plinth.position.y = 0.025;
+
+      const framePosts: THREE.Mesh[] = [];
+      for (const px of [-sdW / 2 + 0.04, sdW / 2 - 0.04]) {
+        for (const pz of [-sdD / 2 + 0.04, sdD / 2 - 0.04]) {
+          const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.016, 0.016, 1.06, 10)), ctx.matBrass);
+          post.position.set(px, 0.89, pz);
+          post.castShadow = true;
+          framePosts.push(post);
+        }
+      }
+      const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(sdW, 0.05, sdD)), ctx.matOak);
+      canopy.position.y = 1.44;
+      canopy.castShadow = true;
+
+      const shelfMid = new THREE.Mesh(track(new THREE.BoxGeometry(sdW - 0.08, 0.025, sdD - 0.08)), ctx.matGlass);
+      shelfMid.position.y = 0.86;
+      const hangBar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, sdW - 0.14, 10)), ctx.matSteel);
+      hangBar.rotation.z = Math.PI / 2;
+      hangBar.position.set(0, 1.32, 0);
+
+      // Folded clothes stacks & gift boxes on glass shelf + hanging garments
+      const palette = ['#c9877a', '#7c99b4', '#86a488', '#d4b47a', '#b694b4'];
+      for (let i = 0; i < 4; i++) {
+        const garment = new THREE.Mesh(
+          track(new THREE.BoxGeometry(0.16, 0.34, 0.06)),
+          track(new THREE.MeshStandardMaterial({ color: palette[i % palette.length], roughness: 0.88 })),
+        );
+        garment.position.set(-0.42 + i * 0.26, 1.12, 0);
+        garment.castShadow = true;
+        group.add(garment);
+      }
+      for (let b = 0; b < 3; b++) {
+        const box = new THREE.Mesh(
+          track(new THREE.BoxGeometry(0.24, 0.12, 0.22)),
+          track(new THREE.MeshStandardMaterial({ color: palette[(b + 2) % palette.length], roughness: 0.65 })),
+        );
+        box.position.set(-0.36 + b * 0.36, 0.43, 0.02);
+        box.castShadow = true;
+        group.add(box);
+      }
+      const bag = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.18, 0.20, 0.12)),
+        track(new THREE.MeshStandardMaterial({ color: '#c49668', roughness: 0.72 })),
+      );
+      bag.position.set(0.32, 0.97, 0);
+      bag.castShadow = true;
+
+      group.add(plinth, base, ...framePosts, canopy, shelfMid, hangBar, bag);
+      break;
+    }
+
+    case 'market_stall': {
+      const msW = 1.66;
+      const msD = 0.76;
+      const counter = new THREE.Mesh(track(new THREE.BoxGeometry(msW, 0.78, msD)), ctx.matDarkOak);
+      counter.position.y = 0.39;
+      counter.castShadow = true;
+      counter.receiveShadow = true;
+
+      const counterTop = new THREE.Mesh(track(new THREE.BoxGeometry(msW + 0.06, 0.05, msD + 0.06)), ctx.matOak);
+      counterTop.position.y = 0.805;
+      counterTop.castShadow = true;
+      counterTop.receiveShadow = true;
+
+      for (const px of [-msW / 2 + 0.05, msW / 2 - 0.05]) {
+        const postB = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 1.15, 0.06)), ctx.matDarkOak);
+        postB.position.set(px, 1.38, -msD / 2 + 0.05);
+        postB.castShadow = true;
+        const postF = new THREE.Mesh(track(new THREE.BoxGeometry(0.05, 1.02, 0.05)), ctx.matDarkOak);
+        postF.position.set(px, 1.32, msD / 2 - 0.05);
+        postF.castShadow = true;
+        group.add(postB, postF);
+      }
+
+      // Striped colorful market awning
+      const awningGroup = new THREE.Group();
+      awningGroup.position.set(0, 1.92, 0.06);
+      awningGroup.rotation.x = 0.24;
+      const stripeW = (msW + 0.14) / 7;
+      for (let s = 0; s < 7; s++) {
+        const stripeMat = track(
+          new THREE.MeshStandardMaterial({
+            color: s % 2 === 0 ? '#c8624b' : '#e6dac5',
+            roughness: 0.88,
+          }),
+        );
+        const stripe = new THREE.Mesh(track(new THREE.BoxGeometry(stripeW - 0.004, 0.045, msD + 0.32)), stripeMat);
+        stripe.position.x = -(msW + 0.14) / 2 + stripeW * (s + 0.5);
+        stripe.castShadow = true;
+        awningGroup.add(stripe);
+      }
+      group.add(awningGroup);
+
+      // Produce crates with colorful fruits & veggies
+      const produceColors = ['#d97b48', '#83a858', '#d9b44a', '#b85a62'];
+      for (let c = 0; c < 4; c++) {
+        const cx = -0.54 + c * 0.36;
+        const crate = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 0.11, 0.32)), ctx.matOak);
+        crate.position.set(cx, 0.88, 0.06);
+        crate.castShadow = true;
+        group.add(crate);
+
+        const pMat = track(new THREE.MeshStandardMaterial({ color: produceColors[c], roughness: 0.65 }));
+        for (let f = 0; f < 4; f++) {
+          const item = new THREE.Mesh(track(new THREE.SphereGeometry(0.05, 8, 8)), pMat);
+          item.position.set(cx + ((f % 2) - 0.5) * 0.10, 0.96, 0.06 + (Math.floor(f / 2) - 0.5) * 0.11);
+          group.add(item);
+        }
+      }
+
+      // Small hanging warm lantern under awning
+      const lantern = new THREE.Mesh(
+        track(new THREE.SphereGeometry(0.065, 10, 10)),
+        track(new THREE.MeshStandardMaterial({ color: '#e8a85a', emissive: '#e08b36', emissiveIntensity: 0.35, roughness: 0.5 })),
+      );
+      lantern.position.set(0, 1.66, 0.28);
+      group.add(counter, counterTop, lantern);
+      break;
+    }
+
+    case 'mall_bench': {
+      const mbW = 1.48;
+      const mbD = 0.50;
+      for (const lx of [-mbW / 2 + 0.14, mbW / 2 - 0.14]) {
+        const legFrame = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 0.41, mbD - 0.06)), ctx.matDarkSteel);
+        legFrame.position.set(lx, 0.205, 0);
+        legFrame.castShadow = true;
+        const arm = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 0.14, mbD - 0.04)), ctx.matDarkSteel);
+        arm.position.set(lx, 0.48, 0);
+        group.add(legFrame, arm);
+      }
+      for (let s = 0; s < 4; s++) {
+        const slat = new THREE.Mesh(track(new THREE.BoxGeometry(mbW, 0.036, 0.095)), ctx.matOak);
+        slat.position.set(0, 0.425, -0.165 + s * 0.11);
+        slat.castShadow = true;
+        slat.receiveShadow = true;
+        group.add(slat);
+      }
+      const centerBrace = new THREE.Mesh(track(new THREE.BoxGeometry(mbW - 0.28, 0.04, 0.08)), ctx.matDarkSteel);
+      centerBrace.position.set(0, 0.32, 0);
+      group.add(centerBrace);
       break;
     }
   }

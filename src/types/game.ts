@@ -1,4 +1,12 @@
-export type RoomId = 'bedroom' | 'kitchen' | 'livingroom' | 'bathroom' | 'balcony';
+export type RoomId =
+  | 'world_map'
+  | 'bedroom'
+  | 'kitchen'
+  | 'livingroom'
+  | 'bathroom'
+  | 'balcony'
+  | 'mall'
+  | 'market';
 
 export type KitchenLayoutOrder = 'stove_left' | 'sink_left';
 
@@ -38,7 +46,10 @@ export type DecorItemId =
   | 'washing_machine'
   | 'lounge_chair'
   | 'patio_table'
-  | 'balcony_planter';
+  | 'balcony_planter'
+  | 'shop_display'
+  | 'market_stall'
+  | 'mall_bench';
 
 // Legacy aliases preserved for clean compatibility
 export type FurnitureId = DecorItemId;
@@ -53,6 +64,7 @@ export type DecorCategory =
   | 'kitchen'
   | 'bathroom'
   | 'balcony'
+  | 'commercial'
   | 'decor';
 
 export type PaintingArtId = 'nature' | 'cat';
@@ -78,6 +90,7 @@ export type CharacterActivity =
   | 'eating_table'
   | 'sitting_sofa'
   | 'sitting_lounge'
+  | 'sitting_bench'
   | 'using_toilet'
   | 'washing_hands'
   | 'taking_bath'
@@ -117,7 +130,7 @@ export function createDefaultGameSettings(): GameSettings {
   return {
     graphicsQuality: 'high',
     shadowsEnabled: true,
-    brightness: 0.98,
+    brightness: 1.0,
     cameraFov: 35,
     soundVolume: 0.85,
     walkSpeedMult: 1.0,
@@ -155,6 +168,9 @@ export interface SavedGameState {
   livingItems: PlacedDecorItem[];
   bathroomItems: PlacedDecorItem[];
   balconyItems: PlacedDecorItem[];
+  mallItems: PlacedDecorItem[];
+  marketItems: PlacedDecorItem[];
+  worldMapItems: PlacedDecorItem[];
   bedroomWindowX: number;
   kitchenWindowX: number;
   livingWindowX: number;
@@ -165,6 +181,8 @@ export interface SavedGameState {
   livingLightOn: boolean;
   bathroomLightOn: boolean;
   balconyLightOn: boolean;
+  mallLightOn: boolean;
+  marketLightOn: boolean;
   tvOn: boolean;
   washingActive: boolean;
   timeHours: number;
@@ -176,7 +194,102 @@ export interface SavedGameState {
   soundEnabled: boolean;
 }
 
+export interface WorldGateMeta {
+  id: string;
+  x: number;
+  z: number;
+  targetRoom: RoomId;
+  labelId: string;
+  labelEn: string;
+  zoneId: string;
+  accentHex: string;
+}
+
+export interface WorldDistrictMeta {
+  id: string;
+  minX: number;
+  maxX: number;
+  labelId: string;
+  labelEn: string;
+}
+
+export const WORLD_DISTRICTS: WorldDistrictMeta[] = [
+  { id: 'housing', minX: -44, maxX: -28, labelId: 'Perumahan Asri', labelEn: 'Residential Neighborhood' },
+  { id: 'meadow', minX: -28, maxX: -16, labelId: 'Lembah Padang Rumput', labelEn: 'Grassy Meadow Valley' },
+  { id: 'forest', minX: -16, maxX: -4, labelId: 'Hutan Pinus & Rimba', labelEn: 'Pine Forest Trail' },
+  { id: 'city', minX: -4, maxX: 10, labelId: 'Perkotaan Pusat', labelEn: 'Downtown City' },
+  { id: 'market', minX: 10, maxX: 20, labelId: 'Pasar Nusantara', labelEn: 'Street Market' },
+  { id: 'mall', minX: 20, maxX: 32, labelId: 'Pusat Perbelanjaan (Mall)', labelEn: 'Grand Shopping Mall' },
+  { id: 'beach', minX: 32, maxX: 44, labelId: 'Pantai & Dermaga', labelEn: 'Coastal Beachfront' },
+];
+
+export const WORLD_GATES: WorldGateMeta[] = [
+  {
+    id: 'gate_housing',
+    x: -35.5,
+    z: -0.68,
+    targetRoom: 'livingroom',
+    labelId: 'Masuk Gerbang Perumahan (Ruang Tamu)',
+    labelEn: 'Enter Residential Home (Living Room)',
+    zoneId: 'housing',
+    accentHex: '#e6b86e',
+  },
+  {
+    id: 'gate_forest_cabin',
+    x: -9.5,
+    z: -0.68,
+    targetRoom: 'bedroom',
+    labelId: 'Masuk Pondokan Hutan (Kamar Tidur)',
+    labelEn: 'Enter Forest Lodge (Bedroom)',
+    zoneId: 'forest',
+    accentHex: '#7cc694',
+  },
+  {
+    id: 'gate_city_bistro',
+    x: 2.5,
+    z: -0.68,
+    targetRoom: 'kitchen',
+    labelId: 'Masuk Apartemen & Dapur Kota',
+    labelEn: 'Enter City Bistro & Kitchen',
+    zoneId: 'city',
+    accentHex: '#7bb5e8',
+  },
+  {
+    id: 'gate_market',
+    x: 14.8,
+    z: -0.68,
+    targetRoom: 'market',
+    labelId: 'Masuk Gerbang Pasar Raya',
+    labelEn: 'Enter Market Hall',
+    zoneId: 'market',
+    accentHex: '#e88b5a',
+  },
+  {
+    id: 'gate_mall',
+    x: 26.2,
+    z: -0.68,
+    targetRoom: 'mall',
+    labelId: 'Masuk Pusat Perbelanjaan (Mall)',
+    labelEn: 'Enter Shopping Mall',
+    zoneId: 'mall',
+    accentHex: '#84b8eb',
+  },
+  {
+    id: 'gate_beach_terrace',
+    x: 37.8,
+    z: -0.68,
+    targetRoom: 'balcony',
+    labelId: 'Naik ke Balkon Santai Pantai',
+    labelEn: 'Enter Beachfront Balcony',
+    zoneId: 'beach',
+    accentHex: '#6ed1c4',
+  },
+];
+
 export const ROOM_LIST: Array<{ id: RoomId; labelId: string; labelEn: string }> = [
+  { id: 'world_map', labelId: 'Peta Jalan Panjang (Kota & Wisata)', labelEn: 'Long World Street Map' },
+  { id: 'mall', labelId: 'Pusat Perbelanjaan (Mall)', labelEn: 'Shopping Mall' },
+  { id: 'market', labelId: 'Pasar Raya', labelEn: 'Market Hall' },
   { id: 'bedroom', labelId: 'Kamar Tidur', labelEn: 'Bedroom' },
   { id: 'livingroom', labelId: 'Ruang Tamu', labelEn: 'Living Room' },
   { id: 'kitchen', labelId: 'Dapur', labelEn: 'Kitchen' },
@@ -187,9 +300,13 @@ export const ROOM_LIST: Array<{ id: RoomId; labelId: string; labelEn: string }> 
 export const ROOM_BOUNDS = {
   minX: -3.95,
   maxX: 3.95,
+  worldMapMinX: -42.2,
+  worldMapMaxX: 42.2,
   edgePortalTriggerX: 3.46,
   minZ: -1.25,
   maxZ: 1.15,
+  worldMapMinZ: -1.18,
+  worldMapMaxZ: 2.55,
   wallZ: -1.32,
   wallHeight: 3.15,
   deskTopY: 0.74,
@@ -213,6 +330,28 @@ export const ROOM_BOUNDS = {
   bathroomWindowMaxX: 2.42,
   kitchenModuleOffsetX: 1.32,
 };
+
+export function getRoomWalkBounds(room: RoomId): {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+} {
+  if (room === 'world_map') {
+    return {
+      minX: ROOM_BOUNDS.worldMapMinX,
+      maxX: ROOM_BOUNDS.worldMapMaxX,
+      minZ: ROOM_BOUNDS.worldMapMinZ,
+      maxZ: ROOM_BOUNDS.worldMapMaxZ,
+    };
+  }
+  return {
+    minX: ROOM_BOUNDS.minX,
+    maxX: ROOM_BOUNDS.maxX,
+    minZ: -0.78,
+    maxZ: 1.0,
+  };
+}
 
 export const DECOR_LIBRARY: Record<DecorItemId, DecorItemMeta> = {
   bed: {
@@ -599,6 +738,39 @@ export const DECOR_LIBRARY: Record<DecorItemId, DecorItemMeta> = {
     rotatable: true,
     pickable: true,
   },
+  shop_display: {
+    id: 'shop_display',
+    labelId: 'Etalase Toko',
+    labelEn: 'Shop Display',
+    category: 'commercial',
+    surface: 'floor',
+    halfW: 0.72,
+    halfD: 0.28,
+    height: 1.48,
+    rotatable: true,
+  },
+  market_stall: {
+    id: 'market_stall',
+    labelId: 'Lapak Pasar',
+    labelEn: 'Market Stall',
+    category: 'commercial',
+    surface: 'floor',
+    halfW: 0.88,
+    halfD: 0.44,
+    height: 2.05,
+    rotatable: true,
+  },
+  mall_bench: {
+    id: 'mall_bench',
+    labelId: 'Bangku Mall / Taman',
+    labelEn: 'Plaza Bench',
+    category: 'commercial',
+    surface: 'floor',
+    halfW: 0.78,
+    halfD: 0.28,
+    height: 0.56,
+    rotatable: true,
+  },
 };
 
 export const DECOR_ORDER: DecorItemId[] = [
@@ -626,6 +798,9 @@ export const DECOR_ORDER: DecorItemId[] = [
   'lounge_chair',
   'patio_table',
   'balcony_planter',
+  'shop_display',
+  'market_stall',
+  'mall_bench',
   'plant',
   'kitchen_plant',
   'lamp',
@@ -713,5 +888,44 @@ export function createDefaultBalconyItems(): PlacedDecorItem[] {
     { uid: 'bk_plant_cl', id: 'plant', x: -0.88, y: 0, z: -1.02, rotY: 0.3 },
     { uid: 'bk_plant_cr', id: 'kitchen_plant', x: 0.92, y: 0, z: -1.02, rotY: -0.3 },
     { uid: 'bk_planter_r', id: 'balcony_planter', x: 2.72, y: 0, z: -1.02, rotY: 0 },
+  ];
+}
+
+export function createDefaultMallItems(): PlacedDecorItem[] {
+  return [
+    { uid: 'ml_display_l', id: 'shop_display', x: -2.55, y: 0, z: -0.82, rotY: 0 },
+    { uid: 'ml_display_r', id: 'shop_display', x: 2.38, y: 0, z: -0.82, rotY: 0 },
+    { uid: 'ml_bench_l', id: 'mall_bench', x: -1.65, y: 0, z: 0.12, rotY: 0 },
+    { uid: 'ml_bench_r', id: 'mall_bench', x: 1.65, y: 0, z: 0.12, rotY: 0 },
+    { uid: 'ml_table_c', id: 'patio_table', x: 0.0, y: 0, z: 0.24, rotY: 0 },
+    { uid: 'ml_flower_c', id: 'flower_pot_table', x: 0.0, y: ROOM_BOUNDS.patioTableTopY, z: 0.24, rotY: 0.2 },
+    { uid: 'ml_plant_l', id: 'plant', x: -3.45, y: 0, z: -0.82, rotY: 0.4 },
+    { uid: 'ml_plant_r', id: 'kitchen_plant', x: 3.45, y: 0, z: -0.82, rotY: -0.35 },
+    { uid: 'ml_clock', id: 'wall_clock', x: 0.0, y: 2.42, z: ROOM_BOUNDS.wallZ + 0.04, rotY: 0 },
+  ];
+}
+
+export function createDefaultMarketItems(): PlacedDecorItem[] {
+  return [
+    { uid: 'mk_stall_l', id: 'market_stall', x: -2.45, y: 0, z: -0.78, rotY: 0 },
+    { uid: 'mk_stall_c', id: 'market_stall', x: -0.15, y: 0, z: -0.78, rotY: 0 },
+    { uid: 'mk_stall_r', id: 'market_stall', x: 2.25, y: 0, z: -0.78, rotY: 0 },
+    { uid: 'mk_table', id: 'dining_table', x: 1.45, y: 0, z: 0.34, rotY: 0 },
+    { uid: 'mk_chair_l', id: 'dining_chair', x: 0.56, y: 0, z: 0.34, rotY: Math.PI / 2 },
+    { uid: 'mk_chair_r', id: 'dining_chair', x: 2.34, y: 0, z: 0.34, rotY: -Math.PI / 2 },
+    { uid: 'mk_plate', id: 'plate', x: 1.25, y: ROOM_BOUNDS.diningTableTopY, z: 0.34, rotY: 0 },
+    { uid: 'mk_pitcher', id: 'pitcher', x: 1.72, y: ROOM_BOUNDS.diningTableTopY, z: 0.25, rotY: -0.3 },
+    { uid: 'mk_bench', id: 'mall_bench', x: -1.95, y: 0, z: 0.40, rotY: 0 },
+    { uid: 'mk_plant', id: 'kitchen_plant', x: 3.45, y: 0, z: -0.75, rotY: -0.2 },
+  ];
+}
+
+export function createDefaultWorldMapItems(): PlacedDecorItem[] {
+  return [
+    { uid: 'wm_bench_housing', id: 'mall_bench', x: -32.2, y: 0, z: -0.52, rotY: 0 },
+    { uid: 'wm_bench_meadow', id: 'mall_bench', x: -21.5, y: 0, z: -0.50, rotY: 0 },
+    { uid: 'wm_stall_market', id: 'market_stall', x: 17.5, y: 0, z: -0.58, rotY: 0 },
+    { uid: 'wm_bench_mall', id: 'mall_bench', x: 23.2, y: 0, z: -0.48, rotY: 0 },
+    { uid: 'wm_lounge_beach', id: 'lounge_chair', x: 35.4, y: 0, z: -0.45, rotY: Math.PI * 0.85 },
   ];
 }

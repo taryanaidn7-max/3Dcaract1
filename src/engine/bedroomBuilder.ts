@@ -28,19 +28,19 @@ function makeWallTexture(maxAniso: number): THREE.CanvasTexture {
   c.height = 512;
   const ctx = c.getContext('2d')!;
   const grd = ctx.createLinearGradient(0, 0, 0, 512);
-  grd.addColorStop(0, '#f4ece1');
-  grd.addColorStop(0.68, '#efe3d4');
-  grd.addColorStop(0.69, '#e5d6c3');
-  grd.addColorStop(1, '#dfd0bc');
+  grd.addColorStop(0, '#dfd4c4');
+  grd.addColorStop(0.68, '#d7c9b6');
+  grd.addColorStop(0.69, '#ccbca7');
+  grd.addColorStop(1, '#c3b29b');
   ctx.fillStyle = grd;
   ctx.fillRect(0, 0, 512, 512);
 
-  ctx.fillStyle = 'rgba(184, 160, 132, 0.11)';
+  ctx.fillStyle = 'rgba(164, 142, 116, 0.11)';
   for (let x = 0; x < 512; x += 28) {
     ctx.fillRect(x, 0, 12, 348);
   }
 
-  ctx.fillStyle = 'rgba(140, 118, 92, 0.04)';
+  ctx.fillStyle = 'rgba(128, 108, 84, 0.04)';
   for (let i = 0; i < 650; i++) {
     const px = (i * 97) % 512;
     const py = (i * 53) % 512;
@@ -61,10 +61,10 @@ function makeRugTexture(maxAniso: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#e8dfd1';
+  ctx.fillStyle = '#d4cab8';
   ctx.fillRect(0, 0, 512, 256);
 
-  ctx.strokeStyle = '#9aa896';
+  ctx.strokeStyle = '#899885';
   ctx.lineWidth = 14;
   ctx.strokeRect(20, 20, 472, 216);
 
@@ -142,7 +142,7 @@ export function buildBedroomScene(
   const matWall = track(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.92, metalness: 0.0 }));
   const matFloor = track(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.62, metalness: 0.0 }));
   const matCurtain = track(
-    new THREE.MeshStandardMaterial({ color: '#ece3d5', roughness: 0.94, metalness: 0.0, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: '#d4cab9', roughness: 0.94, metalness: 0.0, side: THREE.DoubleSide }),
   );
 
   // Room Stage Shell
@@ -293,10 +293,10 @@ export function buildBedroomScene(
   // Detailed Coastal Bay & Highway Backdrop Planes behind window (Day & Night cross-fade)
   const backdropGeo = track(new THREE.PlaneGeometry(4.8, 2.7));
   const windowDayMat = track(
-    new THREE.MeshBasicMaterial({ map: dayTex, transparent: true, opacity: 1, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: dayTex, color: '#e4e8ee', transparent: true, opacity: 1, depthWrite: false }),
   );
   const windowNightMat = track(
-    new THREE.MeshBasicMaterial({ map: nightTex, transparent: true, opacity: 0, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: nightTex, color: '#dce2ee', transparent: true, opacity: 0, depthWrite: false }),
   );
   const windowTintMat = track(
     new THREE.MeshBasicMaterial({ color: '#ff9e5e', transparent: true, opacity: 0, depthWrite: false }),
@@ -317,9 +317,9 @@ export function buildBedroomScene(
 
   const shaftMat = track(
     new THREE.MeshBasicMaterial({
-      color: '#fff2cc',
+      color: '#f5e8c4',
       transparent: true,
-      opacity: 0.08,
+      opacity: 0.045,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
@@ -402,8 +402,8 @@ export function buildBedroomScene(
     windowNightMesh.position.x = px;
     windowTintMesh.position.x = px;
 
-    shaftMat.opacity = (1 - nightFactor) * (0.055 + duskPeak * 0.045);
-    shaftMat.color.set(duskPeak > 0.35 ? '#ffb57c' : '#fff3ce');
+    shaftMat.opacity = (1 - nightFactor) * (0.035 + duskPeak * 0.032);
+    shaftMat.color.set(duskPeak > 0.35 ? '#f5ad78' : '#f2e6c6');
     sunShaftMesh.visible = shaftMat.opacity > 0.008;
   };
 

@@ -32,12 +32,12 @@ function makeKitchenFloorTexture(maxAniso: number): THREE.CanvasTexture {
   for (let y = 0; y < cells; y++) {
     for (let x = 0; x < cells; x++) {
       const warm = (x + y) % 2 === 0;
-      ctx.fillStyle = warm ? '#ece2d3' : '#cfbba5';
+      ctx.fillStyle = warm ? '#d8cbb8' : '#c0ad97';
       ctx.fillRect(x * sz, y * sz, sz, sz);
-      ctx.fillStyle = warm ? 'rgba(255,252,246,0.14)' : 'rgba(92,68,48,0.06)';
+      ctx.fillStyle = warm ? 'rgba(255,252,246,0.08)' : 'rgba(92,68,48,0.05)';
       ctx.fillRect(x * sz + 4, y * sz + 4, sz - 8, sz - 8);
-      ctx.strokeStyle = '#b4a390';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#a89886';
+      ctx.lineWidth = 3.5;
       ctx.strokeRect(x * sz, y * sz, sz, sz);
     }
   }
@@ -57,33 +57,33 @@ function makeKitchenWallTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
 
   const grd = ctx.createLinearGradient(0, 0, 0, 340);
-  grd.addColorStop(0, '#f5efe6');
-  grd.addColorStop(1, '#ede2d4');
+  grd.addColorStop(0, '#dfd5c5');
+  grd.addColorStop(1, '#d4c8b6');
   ctx.fillStyle = grd;
   ctx.fillRect(0, 0, 512, 340);
 
-  ctx.fillStyle = 'rgba(140, 120, 96, 0.04)';
+  ctx.fillStyle = 'rgba(130, 112, 88, 0.04)';
   for (let i = 0; i < 480; i++) {
     ctx.fillRect((i * 83) % 512, (i * 47) % 340, 2, 2);
   }
 
-  ctx.fillStyle = '#dde4de';
+  ctx.fillStyle = '#c8d0ca';
   ctx.fillRect(0, 340, 512, 172);
   const tileH = 28;
   const tileW = 64;
-  ctx.strokeStyle = '#b8c3bb';
+  ctx.strokeStyle = '#a6b2aa';
   ctx.lineWidth = 2;
   for (let row = 0; row < 7; row++) {
     const y0 = 340 + row * tileH;
     const offset = row % 2 === 0 ? 0 : tileW / 2;
     for (let x = -tileW; x < 512 + tileW; x += tileW) {
-      ctx.fillStyle = (row + Math.floor(x / tileW)) % 2 === 0 ? '#e3e9e4' : '#d5dfd7';
+      ctx.fillStyle = (row + Math.floor(x / tileW)) % 2 === 0 ? '#cdd5cf' : '#c1ccc4';
       ctx.fillRect(x + offset + 2, y0 + 2, tileW - 4, tileH - 4);
       ctx.strokeRect(x + offset, y0, tileW, tileH);
     }
   }
 
-  ctx.fillStyle = '#f8f3eb';
+  ctx.fillStyle = '#ddd5c7';
   ctx.fillRect(0, 332, 512, 10);
   ctx.fillStyle = 'rgba(80,68,54,0.16)';
   ctx.fillRect(0, 342, 512, 3);
@@ -102,7 +102,7 @@ function makeRunnerTexture(maxAniso: number): THREE.CanvasTexture {
   c.width = 512;
   c.height = 192;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#e5dcd0';
+  ctx.fillStyle = '#d3c8b8';
   ctx.fillRect(0, 0, 512, 192);
   ctx.strokeStyle = '#c28c74';
   ctx.lineWidth = 10;
@@ -155,7 +155,7 @@ export function buildKitchenScene(
   const matWall = track(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.85, metalness: 0.0 }));
   const matFloor = track(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.44, metalness: 0.0 }));
   const matCurtain = track(
-    new THREE.MeshStandardMaterial({ color: '#f3e9dc', roughness: 0.94, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: '#d5cbb9', roughness: 0.94, side: THREE.DoubleSide }),
   );
 
   // Room Stage
@@ -306,10 +306,10 @@ export function buildKitchenScene(
   // Detailed Coastal Bay & Highway Backdrop behind window
   const backdropGeo = track(new THREE.PlaneGeometry(4.8, 2.7));
   const windowDayMat = track(
-    new THREE.MeshBasicMaterial({ map: dayTex, transparent: true, opacity: 1, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: dayTex, color: '#e4e8ee', transparent: true, opacity: 1, depthWrite: false }),
   );
   const windowNightMat = track(
-    new THREE.MeshBasicMaterial({ map: nightTex, transparent: true, opacity: 0, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: nightTex, color: '#dce2ee', transparent: true, opacity: 0, depthWrite: false }),
   );
   const windowTintMat = track(
     new THREE.MeshBasicMaterial({ color: '#ff9e5e', transparent: true, opacity: 0, depthWrite: false }),
@@ -326,9 +326,9 @@ export function buildKitchenScene(
 
   const shaftMat = track(
     new THREE.MeshBasicMaterial({
-      color: '#fff2cc',
+      color: '#f5e8c4',
       transparent: true,
-      opacity: 0.07,
+      opacity: 0.04,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
@@ -344,15 +344,15 @@ export function buildKitchenScene(
   pendantCord.position.set(2.08, 2.74, 0.14);
   const pendantShade = new THREE.Mesh(
     track(new THREE.ConeGeometry(0.24, 0.16, 20, 1, true)),
-    track(new THREE.MeshStandardMaterial({ color: '#e5b970', roughness: 0.42, metalness: 0.2, side: THREE.DoubleSide })),
+    track(new THREE.MeshStandardMaterial({ color: '#d4ab68', roughness: 0.48, metalness: 0.18, side: THREE.DoubleSide })),
   );
   pendantShade.position.set(2.08, 2.34, 0.14);
   const pendantBulbMat = track(
-    new THREE.MeshStandardMaterial({ color: '#fff4d4', emissive: '#ffc46a', emissiveIntensity: 1.8, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: '#f3e5c5', emissive: '#eebb68', emissiveIntensity: 1.15, roughness: 0.25 }),
   );
   const pendantBulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.055, 12, 10)), pendantBulbMat);
   pendantBulb.position.set(2.08, 2.27, 0.14);
-  const pendantLight = new THREE.PointLight('#ffd28e', 2.4, 6.2, 1.6);
+  const pendantLight = new THREE.PointLight('#f5c98a', 1.35, 6.2, 1.6);
   pendantLight.position.set(2.08, 2.15, 0.14);
   roomGroup.add(pendantCord, pendantShade, pendantBulb, pendantLight);
 
@@ -424,15 +424,15 @@ export function buildKitchenScene(
     windowNightMesh.position.x = px;
     windowTintMesh.position.x = px;
 
-    shaftMat.opacity = (1 - nightFactor) * (0.048 + duskPeak * 0.04);
-    shaftMat.color.set(duskPeak > 0.35 ? '#ffb57c' : '#fff3ce');
+    shaftMat.opacity = (1 - nightFactor) * (0.03 + duskPeak * 0.028);
+    shaftMat.color.set(duskPeak > 0.35 ? '#f5ad78' : '#f2e6c6');
     sunShaftMesh.visible = shaftMat.opacity > 0.008;
   };
 
   const setLightState = (on: boolean) => {
     pendantLight.visible = on;
-    pendantBulbMat.emissiveIntensity = on ? 1.9 : 0.0;
-    pendantBulbMat.color.set(on ? '#fff4d4' : '#d8d2c6');
+    pendantBulbMat.emissiveIntensity = on ? 1.15 : 0.0;
+    pendantBulbMat.color.set(on ? '#f3e5c5' : '#cbc4b8');
     itemManager.setLampStateAll(on);
   };
 

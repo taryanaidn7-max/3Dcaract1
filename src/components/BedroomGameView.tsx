@@ -12,6 +12,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Compass,
   DoorOpen,
   Droplets,
   Dumbbell,
@@ -24,6 +25,7 @@ import {
   Library,
   Lightbulb,
   LocateFixed,
+  LogOut,
   Maximize2,
   Minimize2,
   Moon,
@@ -38,6 +40,7 @@ import {
   ShowerHead,
   Sofa,
   Sparkles,
+  Store,
   Sun,
   Sunrise,
   Sunset,
@@ -62,11 +65,15 @@ import {
   createDefaultGameSettings,
   createDefaultKitchenItems,
   createDefaultLivingRoomItems,
+  createDefaultMallItems,
+  createDefaultMarketItems,
+  createDefaultWorldMapItems,
   DECOR_LIBRARY,
   DECOR_ORDER,
   DecorCategory,
   DecorItemId,
   GameSettings,
+  getRoomWalkBounds,
   KitchenLayoutOrder,
   PaintingArtId,
   PICKABLE_DECOR_IDS,
@@ -78,6 +85,9 @@ import {
   SavedGameState,
   SURFACE_SUPPORT_HEIGHTS,
   TimePresetId,
+  WORLD_DISTRICTS,
+  WORLD_GATES,
+  WorldGateMeta,
 } from '../types/game';
 import { createCharacterMaterials } from '../engine/materials';
 import { applyBodyProportions, createHumanoidRig, HumanoidRig } from '../engine/skeleton';
@@ -108,6 +118,9 @@ import { buildKitchenScene, KitchenSceneAssets } from '../engine/kitchenBuilder'
 import { buildLivingRoomScene, LivingRoomSceneAssets } from '../engine/livingRoomBuilder';
 import { buildBathroomScene, BathroomSceneAssets } from '../engine/bathroomBuilder';
 import { buildBalconyScene, BalconySceneAssets } from '../engine/balconyBuilder';
+import { buildWorldMapScene, WorldMapSceneAssets } from '../engine/worldMapBuilder';
+import { buildMallScene, MallSceneAssets } from '../engine/mallBuilder';
+import { buildMarketScene, MarketSceneAssets } from '../engine/marketBuilder';
 import { disposeGroupGeometries } from '../engine/geometryUtils';
 import { playCozyChime, playLampSwitch, playSoftClick, setMasterAudioVolume } from '../engine/gameAudio';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -208,6 +221,9 @@ function migrateLegacyRecordToItems(
 
 function isValidRoomId(val: unknown): val is RoomId {
   return (
+    val === 'world_map' ||
+    val === 'mall' ||
+    val === 'market' ||
     val === 'bedroom' ||
     val === 'kitchen' ||
     val === 'livingroom' ||
@@ -227,13 +243,19 @@ function loadSavedGameState(): SavedGameState {
   const defaultLiving = createDefaultLivingRoomItems();
   const defaultBathroom = createDefaultBathroomItems();
   const defaultBalcony = createDefaultBalconyItems();
+  const defaultMall = createDefaultMallItems();
+  const defaultMarket = createDefaultMarketItems();
+  const defaultWorldMap = createDefaultWorldMapItems();
   const fallback: SavedGameState = {
-    activeRoom: 'bedroom',
+    activeRoom: 'world_map',
     bedroomItems: defaultBedroom,
     kitchenItems: defaultKitchen,
     livingItems: defaultLiving,
     bathroomItems: defaultBathroom,
     balconyItems: defaultBalcony,
+    mallItems: defaultMall,
+    marketItems: defaultMarket,
+    worldMapItems: defaultWorldMap,
     bedroomWindowX: -0.05,
     kitchenWindowX: -1.55,
     livingWindowX: -0.15,
@@ -244,6 +266,8 @@ function loadSavedGameState(): SavedGameState {
     livingLightOn: false,
     bathroomLightOn: true,
     balconyLightOn: false,
+    mallLightOn: true,
+    marketLightOn: true,
     tvOn: true,
     washingActive: false,
     timeHours: 9.25,
@@ -260,12 +284,15 @@ function loadSavedGameState(): SavedGameState {
     if (rawV3) {
       const parsed = JSON.parse(rawV3) as Partial<SavedGameState>;
       return {
-        activeRoom: isValidRoomId(parsed.activeRoom) ? parsed.activeRoom : 'bedroom',
+        activeRoom: isValidRoomId(parsed.activeRoom) ? parsed.activeRoom : 'world_map',
         bedroomItems: sanitizePlacedItems(parsed.bedroomItems, defaultBedroom),
         kitchenItems: sanitizePlacedItems(parsed.kitchenItems, defaultKitchen),
         livingItems: sanitizePlacedItems(parsed.livingItems, defaultLiving),
         bathroomItems: sanitizePlacedItems(parsed.bathroomItems, defaultBathroom),
         balconyItems: sanitizePlacedItems(parsed.balconyItems, defaultBalcony),
+        mallItems: sanitizePlacedItems(parsed.mallItems, defaultMall),
+        marketItems: sanitizePlacedItems(parsed.marketItems, defaultMarket),
+        worldMapItems: sanitizePlacedItems(parsed.worldMapItems, defaultWorldMap),
         bedroomWindowX:
           typeof parsed.bedroomWindowX === 'number'
             ? THREE.MathUtils.clamp(parsed.bedroomWindowX, ROOM_BOUNDS.bedroomWindowMinX, ROOM_BOUNDS.bedroomWindowMaxX)
@@ -289,6 +316,8 @@ function loadSavedGameState(): SavedGameState {
         livingLightOn: typeof parsed.livingLightOn === 'boolean' ? parsed.livingLightOn : false,
         bathroomLightOn: typeof parsed.bathroomLightOn === 'boolean' ? parsed.bathroomLightOn : true,
         balconyLightOn: typeof parsed.balconyLightOn === 'boolean' ? parsed.balconyLightOn : false,
+        mallLightOn: typeof parsed.mallLightOn === 'boolean' ? parsed.mallLightOn : true,
+        marketLightOn: typeof parsed.marketLightOn === 'boolean' ? parsed.marketLightOn : true,
         tvOn: typeof parsed.tvOn === 'boolean' ? parsed.tvOn : true,
         washingActive: typeof parsed.washingActive === 'boolean' ? parsed.washingActive : false,
         timeHours: typeof parsed.timeHours === 'number' ? parsed.timeHours : fallback.timeHours,
@@ -499,6 +528,9 @@ export function BedroomGameView({
   const [livingItems, setLivingItems] = useState<PlacedDecorItem[]>(initialStateRef.current.livingItems);
   const [bathroomItems, setBathroomItems] = useState<PlacedDecorItem[]>(initialStateRef.current.bathroomItems);
   const [balconyItems, setBalconyItems] = useState<PlacedDecorItem[]>(initialStateRef.current.balconyItems);
+  const [mallItems, setMallItems] = useState<PlacedDecorItem[]>(initialStateRef.current.mallItems);
+  const [marketItems, setMarketItems] = useState<PlacedDecorItem[]>(initialStateRef.current.marketItems);
+  const [worldMapItems, setWorldMapItems] = useState<PlacedDecorItem[]>(initialStateRef.current.worldMapItems);
   const [bedroomWindowX, setBedroomWindowX] = useState<number>(initialStateRef.current.bedroomWindowX);
   const [kitchenWindowX, setKitchenWindowX] = useState<number>(initialStateRef.current.kitchenWindowX);
   const [livingWindowX, setLivingWindowX] = useState<number>(initialStateRef.current.livingWindowX);
@@ -510,10 +542,14 @@ export function BedroomGameView({
   const [livingLightOn, setLivingLightOn] = useState<boolean>(initialStateRef.current.livingLightOn);
   const [bathroomLightOn, setBathroomLightOn] = useState<boolean>(initialStateRef.current.bathroomLightOn);
   const [balconyLightOn, setBalconyLightOn] = useState<boolean>(initialStateRef.current.balconyLightOn);
+  const [mallLightOn, setMallLightOn] = useState<boolean>(initialStateRef.current.mallLightOn);
+  const [marketLightOn, setMarketLightOn] = useState<boolean>(initialStateRef.current.marketLightOn);
   const [tvOn, setTvOn] = useState<boolean>(initialStateRef.current.tvOn);
   const [washingActive, setWashingActive] = useState<boolean>(initialStateRef.current.washingActive);
   const [edgePortalSide, setEdgePortalSide] = useState<'left' | 'right' | null>(null);
   const [edgeTargetRoom, setEdgeTargetRoom] = useState<RoomId>(() => getNextRoomInList(activeRoom));
+  const [nearbyGate, setNearbyGate] = useState<WorldGateMeta | null>(null);
+  const [currentDistrictId, setCurrentDistrictId] = useState<string>('housing');
 
   const [activity, setActivity] = useState<CharacterActivity>('idle');
   const [contextTargetId, setContextTargetId] = useState<DecorItemId | null>(null);
@@ -551,6 +587,7 @@ export function BedroomGameView({
   }, [settings]);
 
   const camViewRef = useRef({ zoom: 1.0, panX: 0, panY: 0 });
+  const returnMapXRef = useRef<number>(-35.5);
   const pseudoFullscreenRef = useRef(pseudoFullscreen);
   pseudoFullscreenRef.current = pseudoFullscreen;
   const onSetMenuOpenRef = useRef(onSetMenuOpen);
@@ -570,6 +607,9 @@ export function BedroomGameView({
     livingItems,
     bathroomItems,
     balconyItems,
+    mallItems,
+    marketItems,
+    worldMapItems,
     bedroomWindowX,
     kitchenWindowX,
     livingWindowX,
@@ -580,6 +620,8 @@ export function BedroomGameView({
     livingLightOn,
     bathroomLightOn,
     balconyLightOn,
+    mallLightOn,
+    marketLightOn,
     tvOn,
     washingActive,
     activity,
@@ -600,6 +642,9 @@ export function BedroomGameView({
   stateRef.current.livingItems = livingItems;
   stateRef.current.bathroomItems = bathroomItems;
   stateRef.current.balconyItems = balconyItems;
+  stateRef.current.mallItems = mallItems;
+  stateRef.current.marketItems = marketItems;
+  stateRef.current.worldMapItems = worldMapItems;
   stateRef.current.bedroomWindowX = bedroomWindowX;
   stateRef.current.kitchenWindowX = kitchenWindowX;
   stateRef.current.livingWindowX = livingWindowX;
@@ -610,6 +655,8 @@ export function BedroomGameView({
   stateRef.current.livingLightOn = livingLightOn;
   stateRef.current.bathroomLightOn = bathroomLightOn;
   stateRef.current.balconyLightOn = balconyLightOn;
+  stateRef.current.mallLightOn = mallLightOn;
+  stateRef.current.marketLightOn = marketLightOn;
   stateRef.current.tvOn = tvOn;
   stateRef.current.washingActive = washingActive;
   stateRef.current.activity = activity;
@@ -620,6 +667,9 @@ export function BedroomGameView({
   stateRef.current.soundEnabled = soundEnabled;
 
   const getActiveItems = (room: RoomId = stateRef.current.activeRoom): PlacedDecorItem[] => {
+    if (room === 'world_map') return stateRef.current.worldMapItems;
+    if (room === 'mall') return stateRef.current.mallItems;
+    if (room === 'market') return stateRef.current.marketItems;
     if (room === 'kitchen') return stateRef.current.kitchenItems;
     if (room === 'livingroom') return stateRef.current.livingItems;
     if (room === 'bathroom') return stateRef.current.bathroomItems;
@@ -631,7 +681,10 @@ export function BedroomGameView({
     room: RoomId,
     updater: (prev: PlacedDecorItem[]) => PlacedDecorItem[],
   ) => {
-    if (room === 'kitchen') setKitchenItems(updater);
+    if (room === 'world_map') setWorldMapItems(updater);
+    else if (room === 'mall') setMallItems(updater);
+    else if (room === 'market') setMarketItems(updater);
+    else if (room === 'kitchen') setKitchenItems(updater);
     else if (room === 'livingroom') setLivingItems(updater);
     else if (room === 'bathroom') setBathroomItems(updater);
     else if (room === 'balcony') setBalconyItems(updater);
@@ -642,8 +695,8 @@ export function BedroomGameView({
     timeHours: initialStateRef.current.timeHours,
     energy: initialStateRef.current.energy,
     mood: initialStateRef.current.mood,
-    charX: -0.2,
-    charZ: 0.45,
+    charX: initialStateRef.current.activeRoom === 'world_map' ? -35.5 : -0.2,
+    charZ: initialStateRef.current.activeRoom === 'world_map' ? 0.25 : 0.45,
     charY: 0,
     jumpVelY: 0,
     charYaw: 0,
@@ -651,6 +704,7 @@ export function BedroomGameView({
       x: number;
       z: number;
       then?: { act: CharacterActivity; targetUid?: string };
+      gateTarget?: WorldGateMeta;
     } | null,
     activeAction: 'idle' as CharacterActivity,
     activeSitUid: null as string | null,
@@ -658,6 +712,8 @@ export function BedroomGameView({
     nearbyPickable: null as { uid: string; id: DecorItemId } | null,
     carriedItem: null as { room: RoomId; uid: string; id: DecorItemId } | null,
     edgePortalSide: null as 'left' | 'right' | null,
+    nearbyGateId: null as string | null,
+    districtId: 'housing',
     elapsed: 0,
     lastUiSync: 0,
   });
@@ -668,6 +724,9 @@ export function BedroomGameView({
   const livingRef = useRef<LivingRoomSceneAssets | null>(null);
   const bathroomRef = useRef<BathroomSceneAssets | null>(null);
   const balconyRef = useRef<BalconySceneAssets | null>(null);
+  const worldMapRef = useRef<WorldMapSceneAssets | null>(null);
+  const mallRef = useRef<MallSceneAssets | null>(null);
+  const marketRef = useRef<MarketSceneAssets | null>(null);
   const dragRef = useRef<{
     targetUid: string | 'window';
     plane: THREE.Plane;
@@ -684,7 +743,30 @@ export function BedroomGameView({
     gameRootRef.current?.focus({ preventScroll: true });
   };
 
+  // Restrict zoom-out on indoor rooms so front cutaway slab & outer void never become visible
+  const clampCameraView = (
+    room: RoomId = stateRef.current.activeRoom,
+    curMode: BedroomInteractionMode = stateRef.current.mode,
+  ) => {
+    const cv = camViewRef.current;
+    const minZoom = room === 'world_map' ? 0.88 : curMode === 'decorate' ? 0.96 : 1.0;
+    const maxZoom = room === 'world_map' ? 2.2 : 2.6;
+    cv.zoom = THREE.MathUtils.clamp(cv.zoom, minZoom, maxZoom);
+    if (room === 'world_map') {
+      cv.panX = THREE.MathUtils.clamp(cv.panX, -4.0, 4.0);
+      cv.panY = THREE.MathUtils.clamp(cv.panY, -0.18, 1.25);
+    } else {
+      const zExtra = Math.max(0, cv.zoom - 1.0);
+      const maxPanX = 0.65 + zExtra * 1.85;
+      const minPanY = -0.06 - zExtra * 0.28;
+      const maxPanY = 0.62 + zExtra * 0.35;
+      cv.panX = THREE.MathUtils.clamp(cv.panX, -maxPanX, maxPanX);
+      cv.panY = THREE.MathUtils.clamp(cv.panY, minPanY, maxPanY);
+    }
+  };
+
   const syncCamUi = () => {
+    clampCameraView();
     const cv = camViewRef.current;
     setZoomPct(Math.round(cv.zoom * 100));
     setIsCamAdjusted(
@@ -694,7 +776,7 @@ export function BedroomGameView({
 
   const zoomCameraBy = (factor: number) => {
     const cv = camViewRef.current;
-    cv.zoom = THREE.MathUtils.clamp(cv.zoom * factor, 0.55, 2.6);
+    cv.zoom *= factor;
     syncCamUi();
   };
 
@@ -755,11 +837,13 @@ export function BedroomGameView({
 
   // Focus game viewport on mount & room switches so keyboard works right away
   useEffect(() => {
-    setEdgeTargetRoom(getNextRoomInList(activeRoom));
+    setEdgeTargetRoom(activeRoom === 'world_map' ? 'mall' : 'world_map');
     setSelectedUid(null);
     setContextTargetId(null);
     setEdgePortalSide(null);
+    setNearbyGate(null);
     simRef.current.edgePortalSide = null;
+    simRef.current.nearbyGateId = null;
     simRef.current.walkTarget = null;
     simRef.current.activeAction = 'idle';
     simRef.current.activeSitUid = null;
@@ -770,7 +854,16 @@ export function BedroomGameView({
     setNearbyItem(null);
     setNearbyPickable(null);
     setActivity('idle');
-    if (Math.abs(simRef.current.charX) < 2.6) {
+    camViewRef.current.panX = 0;
+    camViewRef.current.panY = 0;
+    clampCameraView(activeRoom, stateRef.current.mode);
+    setZoomPct(Math.round(camViewRef.current.zoom * 100));
+    if (activeRoom === 'world_map') {
+      if (Math.abs(simRef.current.charX) < 4 && simRef.current.charX === -0.2) {
+        simRef.current.charX = returnMapXRef.current;
+      }
+      simRef.current.charZ = THREE.MathUtils.clamp(simRef.current.charZ, -1.15, 2.5);
+    } else if (Math.abs(simRef.current.charX) > 3.6 || Math.abs(simRef.current.charX) < 2.6) {
       simRef.current.charX = activeRoom === 'kitchen' ? 0.25 : activeRoom === 'livingroom' ? 0.05 : -0.15;
       simRef.current.charZ = 0.52;
       simRef.current.charYaw = 0;
@@ -788,6 +881,9 @@ export function BedroomGameView({
       livingItems,
       bathroomItems,
       balconyItems,
+      mallItems,
+      marketItems,
+      worldMapItems,
       bedroomWindowX,
       kitchenWindowX,
       livingWindowX,
@@ -798,6 +894,8 @@ export function BedroomGameView({
       livingLightOn,
       bathroomLightOn,
       balconyLightOn,
+      mallLightOn,
+      marketLightOn,
       tvOn,
       washingActive,
       timeHours: simRef.current.timeHours,
@@ -820,6 +918,9 @@ export function BedroomGameView({
     livingItems,
     bathroomItems,
     balconyItems,
+    mallItems,
+    marketItems,
+    worldMapItems,
     bedroomWindowX,
     kitchenWindowX,
     livingWindowX,
@@ -830,6 +931,8 @@ export function BedroomGameView({
     livingLightOn,
     bathroomLightOn,
     balconyLightOn,
+    mallLightOn,
+    marketLightOn,
     tvOn,
     washingActive,
     autoCycleTime,
@@ -848,15 +951,16 @@ export function BedroomGameView({
     const ci = sim.carriedItem;
     if (!ci) return false;
 
+    const bounds = getRoomWalkBounds(ci.room);
     const dropX = THREE.MathUtils.clamp(
       sim.charX + Math.sin(sim.charYaw) * 0.50,
-      ROOM_BOUNDS.minX + 0.18,
-      ROOM_BOUNDS.maxX - 0.18,
+      bounds.minX + 0.18,
+      bounds.maxX - 0.18,
     );
     const dropZ = THREE.MathUtils.clamp(
       sim.charZ + Math.cos(sim.charYaw) * 0.50,
-      ROOM_BOUNDS.minZ + 0.18,
-      ROOM_BOUNDS.maxZ - 0.12,
+      bounds.minZ + 0.12,
+      bounds.maxZ - 0.12,
     );
     const meta = DECOR_LIBRARY[ci.id];
 
@@ -974,10 +1078,22 @@ export function BedroomGameView({
     return langRef.current === 'id' ? found.labelId : found.labelEn;
   };
 
-  const switchRoom = (next: RoomId, enterFrom?: 'left' | 'right') => {
-    if (next === stateRef.current.activeRoom) return;
+  const switchRoom = (next: RoomId, enterFrom?: 'left' | 'right', gateX?: number) => {
+    const prev = stateRef.current.activeRoom;
+    if (next === prev) return;
     putDownCarriedItem(true);
-    if (enterFrom === 'left') {
+    if (prev === 'world_map') {
+      returnMapXRef.current = typeof gateX === 'number' ? gateX : simRef.current.charX;
+    }
+    if (next === 'world_map') {
+      simRef.current.charX = THREE.MathUtils.clamp(
+        returnMapXRef.current,
+        ROOM_BOUNDS.worldMapMinX + 0.5,
+        ROOM_BOUNDS.worldMapMaxX - 0.5,
+      );
+      simRef.current.charZ = 0.18;
+      simRef.current.charYaw = 0;
+    } else if (enterFrom === 'left') {
       simRef.current.charX = -2.95;
       simRef.current.charZ = 0.42;
       simRef.current.charYaw = Math.PI / 2;
@@ -995,6 +1111,10 @@ export function BedroomGameView({
       langRef.current === 'id' ? `Masuk ke ${getRoomLabel(next)}` : `Entered ${getRoomLabel(next)}`,
     );
     playSoftClick(stateRef.current.soundEnabled);
+  };
+
+  const enterWorldGate = (gate: WorldGateMeta) => {
+    switchRoom(gate.targetRoom, 'left', gate.x);
   };
 
   const cyclePlateContent = () => {
@@ -1081,6 +1201,14 @@ export function BedroomGameView({
         const spot = localToWorldXZ(sh, 0.1, 0.76);
         sim.charX = THREE.MathUtils.clamp(spot.x, -3.4, 3.4);
         sim.charZ = THREE.MathUtils.clamp(spot.z, -0.78, 0.98);
+      }
+    } else if (act === 'sitting_bench') {
+      const mb = sitItem ?? items.find((i) => i.id === 'mall_bench');
+      if (mb) {
+        const b = getRoomWalkBounds(stateRef.current.activeRoom);
+        const spot = localToWorldXZ(mb, 0, 0.56);
+        sim.charX = THREE.MathUtils.clamp(spot.x, b.minX, b.maxX);
+        sim.charZ = THREE.MathUtils.clamp(spot.z, b.minZ, b.maxZ);
       }
     }
     sim.activeSitUid = null;
@@ -1321,6 +1449,26 @@ export function BedroomGameView({
       sim.activeAction = 'walking';
       setActivity('walking');
       playSoftClick(stateRef.current.soundEnabled);
+      return;
+    }
+
+    if (targetAct === 'sitting_bench') {
+      const mb = resolveTarget(['mall_bench']);
+      if (!mb) {
+        showToast(t('Add a Plaza Bench first in Arrange', 'Tambahkan Bangku dulu di Atur Ruang'));
+        return;
+      }
+      const b = getRoomWalkBounds(stateRef.current.activeRoom);
+      const approach = localToWorldXZ(mb, 0, 0.56);
+      sim.activeSitUid = mb.uid;
+      sim.walkTarget = {
+        x: THREE.MathUtils.clamp(approach.x, b.minX, b.maxX),
+        z: THREE.MathUtils.clamp(approach.z, b.minZ, b.maxZ),
+        then: { act: 'sitting_bench', targetUid: mb.uid },
+      };
+      sim.activeAction = 'walking';
+      setActivity('walking');
+      playSoftClick(stateRef.current.soundEnabled);
     }
   };
 
@@ -1335,6 +1483,7 @@ export function BedroomGameView({
       act === 'eating_table' ||
       act === 'sitting_sofa' ||
       act === 'sitting_lounge' ||
+      act === 'sitting_bench' ||
       act === 'using_toilet' ||
       act === 'washing_hands' ||
       act === 'taking_bath' ||
@@ -1370,6 +1519,11 @@ export function BedroomGameView({
     const nearLounge = findClosestItem(items, 'lounge_chair', sim.charX, sim.charZ, 1.65);
     if (nearLounge) {
       startWalkToActivity('sitting_lounge', nearLounge.item.uid);
+      return;
+    }
+    const nearBench = findClosestItem(items, 'mall_bench', sim.charX, sim.charZ, 1.75);
+    if (nearBench) {
+      startWalkToActivity('sitting_bench', nearBench.item.uid);
       return;
     }
     const nearToilet = findClosestItem(items, 'toilet', sim.charX, sim.charZ, 1.45);
@@ -1438,6 +1592,22 @@ export function BedroomGameView({
         setLampOn(next);
         playLampSwitch(stateRef.current.soundEnabled, next);
         showToast(next ? t('Terrace lights on', 'Lampu balkon nyala') : t('Terrace lights off', 'Lampu balkon mati'));
+        return next;
+      });
+    } else if (room === 'mall') {
+      setMallLightOn((prev) => {
+        const next = !prev;
+        setLampOn(next);
+        playLampSwitch(stateRef.current.soundEnabled, next);
+        showToast(next ? t('Mall lights on', 'Lampu mall nyala') : t('Mall lights off', 'Lampu mall redup'));
+        return next;
+      });
+    } else if (room === 'market') {
+      setMarketLightOn((prev) => {
+        const next = !prev;
+        setLampOn(next);
+        playLampSwitch(stateRef.current.soundEnabled, next);
+        showToast(next ? t('Market lanterns on', 'Lampion pasar nyala') : t('Market lanterns dim', 'Lampion pasar redup'));
         return next;
       });
     } else {
@@ -1557,6 +1727,7 @@ export function BedroomGameView({
       act === 'eating_table' ||
       act === 'sitting_sofa' ||
       act === 'sitting_lounge' ||
+      act === 'sitting_bench' ||
       act === 'using_toilet' ||
       act === 'washing_hands' ||
       act === 'taking_bath' ||
@@ -1572,6 +1743,14 @@ export function BedroomGameView({
       return;
     }
 
+    if (stateRef.current.activeRoom === 'world_map' && sim.nearbyGateId) {
+      const gate = WORLD_GATES.find((g) => g.id === sim.nearbyGateId);
+      if (gate) {
+        enterWorldGate(gate);
+        return;
+      }
+    }
+
     const near = sim.nearbyItem;
     if (!near) return triggerEmoteAction('waving', t('Waving', 'Melambai'));
 
@@ -1579,6 +1758,9 @@ export function BedroomGameView({
     else if (near.id === 'chair') startWalkToActivity('sitting_chair', near.uid);
     else if (near.id === 'sofa') startWalkToActivity('sitting_sofa', near.uid);
     else if (near.id === 'lounge_chair') startWalkToActivity('sitting_lounge', near.uid);
+    else if (near.id === 'mall_bench') startWalkToActivity('sitting_bench', near.uid);
+    else if (near.id === 'shop_display') triggerEmoteAction('waving', t('Browsing Mall Store', 'Melihat Etalase Toko'));
+    else if (near.id === 'market_stall') triggerEmoteAction('waving', t('Browsing Market Stall', 'Melihat Lapak Pasar'));
     else if (near.id === 'toilet') startWalkToActivity('using_toilet', near.uid);
     else if (near.id === 'bathroom_sink') startWalkToActivity('washing_hands', near.uid);
     else if (near.id === 'bathtub') startWalkToActivity('taking_bath', near.uid);
@@ -1620,6 +1802,7 @@ export function BedroomGameView({
 
     const countSame = items.filter((i) => i.id === itemId).length;
     const staggerX = ((countSame % 4) - 1.5) * 0.28;
+    const bounds = getRoomWalkBounds(room);
 
     let x = 0;
     let y = 0;
@@ -1635,7 +1818,7 @@ export function BedroomGameView({
               ? stateRef.current.bathroomWindowX
               : stateRef.current.bedroomWindowX;
       x = winX > 0 ? -2.2 + staggerX * 0.5 : 2.2 + staggerX * 0.5;
-      x = Number(THREE.MathUtils.clamp(x, ROOM_BOUNDS.minX + meta.halfW, ROOM_BOUNDS.maxX - meta.halfW).toFixed(3));
+      x = Number(THREE.MathUtils.clamp(x, bounds.minX + meta.halfW, bounds.maxX - meta.halfW).toFixed(3));
       y = room === 'balcony' ? 0.72 : 1.92;
       z = ROOM_BOUNDS.wallZ + (room === 'balcony' ? 0.08 : 0.04);
     } else if (meta.surface === 'tabletop') {
@@ -1663,23 +1846,23 @@ export function BedroomGameView({
         );
         y = SURFACE_SUPPORT_HEIGHTS[surf.id] ?? 0;
       } else {
-        x = Number(THREE.MathUtils.clamp(simRef.current.charX + staggerX, -3.2, 3.2).toFixed(3));
-        z = Number(THREE.MathUtils.clamp(0.18 + (countSame % 2) * 0.22, ROOM_BOUNDS.minZ + 0.2, ROOM_BOUNDS.maxZ - 0.2).toFixed(3));
+        x = Number(THREE.MathUtils.clamp(simRef.current.charX + staggerX, bounds.minX + 0.4, bounds.maxX - 0.4).toFixed(3));
+        z = Number(THREE.MathUtils.clamp(0.18 + (countSame % 2) * 0.22, bounds.minZ + 0.2, bounds.maxZ - 0.2).toFixed(3));
       }
     } else {
       const baseX = itemId === 'kitchen_set' ? 0 : simRef.current.charX + staggerX * 0.9;
       x = Number(
         THREE.MathUtils.clamp(
           baseX,
-          ROOM_BOUNDS.minX + meta.halfW * 0.7,
-          ROOM_BOUNDS.maxX - meta.halfW * 0.7,
+          bounds.minX + meta.halfW * 0.7,
+          bounds.maxX - meta.halfW * 0.7,
         ).toFixed(3),
       );
       z = Number(
         THREE.MathUtils.clamp(
           itemId === 'kitchen_set' ? -0.94 : itemId === 'balcony_planter' ? -1.02 : 0.15 + (countSame % 3) * 0.18,
-          ROOM_BOUNDS.minZ + meta.halfD * 0.6,
-          ROOM_BOUNDS.maxZ - meta.halfD * 0.6,
+          bounds.minZ + meta.halfD * 0.4,
+          bounds.maxZ - meta.halfD * 0.4,
         ).toFixed(3),
       );
     }
@@ -1743,7 +1926,22 @@ export function BedroomGameView({
     setSelectedUid(null);
 
     const room = stateRef.current.activeRoom;
-    if (room === 'kitchen') {
+    if (room === 'world_map') {
+      setWorldMapItems(createDefaultWorldMapItems());
+      simRef.current.charX = -35.5;
+      simRef.current.charZ = 0.25;
+      showToast(t('World street map reset', 'Peta jalan panjang dikembalikan'));
+    } else if (room === 'mall') {
+      setMallItems(createDefaultMallItems());
+      simRef.current.charX = 0.0;
+      simRef.current.charZ = 0.56;
+      showToast(t('Shopping mall layout reset', 'Tata letak mall dikembalikan'));
+    } else if (room === 'market') {
+      setMarketItems(createDefaultMarketItems());
+      simRef.current.charX = 0.0;
+      simRef.current.charZ = 0.56;
+      showToast(t('Market hall layout reset', 'Tata letak pasar dikembalikan'));
+    } else if (room === 'kitchen') {
       setKitchenItems(createDefaultKitchenItems());
       setKitchenWindowX(-1.55);
       setKitchenLayout('stove_left');
@@ -1801,6 +1999,7 @@ export function BedroomGameView({
     swapKitchenStoveSink,
     nudgeCurrentWindow,
     switchRoom,
+    enterWorldGate,
     zoomCameraBy,
     resetCameraView,
     putDownCarriedItem,
@@ -1823,6 +2022,7 @@ export function BedroomGameView({
     swapKitchenStoveSink,
     nudgeCurrentWindow,
     switchRoom,
+    enterWorldGate,
     zoomCameraBy,
     resetCameraView,
     putDownCarriedItem,
@@ -1935,7 +2135,7 @@ export function BedroomGameView({
 
       if (code === 'Space') {
         act.triggerJump();
-      } else if (code === 'KeyE') {
+      } else if (code === 'KeyE' || code === 'Enter') {
         act.handleContextInteract();
       } else if (code === 'KeyC') {
         act.handleToggleCrouch();
@@ -2068,6 +2268,48 @@ export function BedroomGameView({
   }, [balconyItems, carriedItem, balconyLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
 
   useEffect(() => {
+    mallRef.current?.itemManager.sync(
+      mallItems,
+      carriedItem?.room === 'mall' ? carriedItem.uid : null,
+      {
+        lampOn: mallLightOn || lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [mallItems, carriedItem, mallLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
+
+  useEffect(() => {
+    marketRef.current?.itemManager.sync(
+      marketItems,
+      carriedItem?.room === 'market' ? carriedItem.uid : null,
+      {
+        lampOn: marketLightOn || lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [marketItems, carriedItem, marketLightOn, lampOn, paintingArt, kitchenLayout, plateContent]);
+
+  useEffect(() => {
+    worldMapRef.current?.itemManager.sync(
+      worldMapItems,
+      carriedItem?.room === 'world_map' ? carriedItem.uid : null,
+      {
+        lampOn,
+        paintingArt,
+        kitchenLayout,
+        plateContent,
+        timeHours: simRef.current.timeHours,
+      },
+    );
+  }, [worldMapItems, carriedItem, lampOn, paintingArt, kitchenLayout, plateContent]);
+
+  useEffect(() => {
     bedroomRef.current?.setWindowX(bedroomWindowX);
   }, [bedroomWindowX]);
 
@@ -2089,6 +2331,9 @@ export function BedroomGameView({
     livingRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
     bathroomRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
     balconyRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
+    mallRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
+    marketRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
+    worldMapRef.current?.itemManager.setKitchenLayoutAll(kitchenLayout);
   }, [kitchenLayout]);
 
   useEffect(() => {
@@ -2097,6 +2342,9 @@ export function BedroomGameView({
     livingRef.current?.itemManager.setPlateContentAll(plateContent);
     bathroomRef.current?.itemManager.setPlateContentAll(plateContent);
     balconyRef.current?.itemManager.setPlateContentAll(plateContent);
+    mallRef.current?.itemManager.setPlateContentAll(plateContent);
+    marketRef.current?.itemManager.setPlateContentAll(plateContent);
+    worldMapRef.current?.itemManager.setPlateContentAll(plateContent);
   }, [plateContent]);
 
   useEffect(() => {
@@ -2120,11 +2368,22 @@ export function BedroomGameView({
   }, [balconyLightOn]);
 
   useEffect(() => {
+    mallRef.current?.setLightState(mallLightOn);
+  }, [mallLightOn]);
+
+  useEffect(() => {
+    marketRef.current?.setLightState(marketLightOn);
+  }, [marketLightOn]);
+
+  useEffect(() => {
     bedroomRef.current?.itemManager.setPaintingArtAll(paintingArt);
     kitchenRef.current?.itemManager.setPaintingArtAll(paintingArt);
     livingRef.current?.itemManager.setPaintingArtAll(paintingArt);
     bathroomRef.current?.itemManager.setPaintingArtAll(paintingArt);
     balconyRef.current?.itemManager.setPaintingArtAll(paintingArt);
+    mallRef.current?.itemManager.setPaintingArtAll(paintingArt);
+    marketRef.current?.itemManager.setPaintingArtAll(paintingArt);
+    worldMapRef.current?.itemManager.setPaintingArtAll(paintingArt);
   }, [paintingArt]);
 
   // Mount Three.js Scene holding BOTH Bedroom & Kitchen sharing 1 DecorLibraryContext
@@ -2152,7 +2411,7 @@ export function BedroomGameView({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = 1.04;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2161,41 +2420,44 @@ export function BedroomGameView({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#1d202b');
-    scene.fog = new THREE.Fog('#1d202b', 10, 22);
+    scene.background = new THREE.Color('#c8dceb');
+    scene.fog = new THREE.Fog('#c8dceb', 24, 72);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.72;
     roomEnv.dispose();
     pmrem.dispose();
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 40);
-    camera.position.set(0, 1.85, 5.55);
-    camera.lookAt(0, 1.15, -0.35);
+    const isInitialWorldMap = stateRef.current.activeRoom === 'world_map';
+    const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, isInitialWorldMap ? 160 : 40);
+    camera.position.set(isInitialWorldMap ? simRef.current.charX : 0, isInitialWorldMap ? 2.32 : 1.82, isInitialWorldMap ? 6.9 : 4.5);
+    camera.lookAt(isInitialWorldMap ? simRef.current.charX : 0, isInitialWorldMap ? 1.38 : 1.12, -0.35);
 
-    const hemiLight = new THREE.HemisphereLight('#d9ecff', '#a88464', 0.85);
+    const hemiLight = new THREE.HemisphereLight('#eef4fb', '#c5aa8d', 1.14);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight('#fff2da', 1.45);
+    const sunLight = new THREE.DirectionalLight('#fff2df', 1.06);
     sunLight.position.set(2.8, 4.6, 4.2);
     sunLight.castShadow = !isSoftwareGl;
     sunLight.shadow.mapSize.set(1024, 1024);
     sunLight.shadow.camera.near = 1;
-    sunLight.shadow.camera.far = 16;
-    sunLight.shadow.camera.left = -5;
-    sunLight.shadow.camera.right = 5;
-    sunLight.shadow.camera.top = 4;
-    sunLight.shadow.camera.bottom = -2;
+    sunLight.shadow.camera.far = 18;
+    sunLight.shadow.camera.left = -6;
+    sunLight.shadow.camera.right = 6;
+    sunLight.shadow.camera.top = 5;
+    sunLight.shadow.camera.bottom = -3;
     sunLight.shadow.bias = -0.0005;
     sunLight.shadow.normalBias = 0.025;
     scene.add(sunLight);
+    scene.add(sunLight.target);
 
-    const fillLight = new THREE.DirectionalLight('#cddcff', 0.35);
-    fillLight.position.set(-4.0, 2.2, 2.8);
+    const fillLight = new THREE.DirectionalLight('#e2eaf8', 0.68);
+    fillLight.position.set(-4.0, 2.6, 3.2);
     scene.add(fillLight);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -2205,20 +2467,32 @@ export function BedroomGameView({
     const livingroom = buildLivingRoomScene(maxAniso, decorCtx);
     const bathroom = buildBathroomScene(maxAniso, decorCtx);
     const balcony = buildBalconyScene(maxAniso, decorCtx);
+    const mall = buildMallScene(maxAniso, decorCtx);
+    const market = buildMarketScene(maxAniso, decorCtx);
+    const worldMap = buildWorldMapScene(maxAniso, decorCtx);
     bedroomRef.current = bedroom;
     kitchenRef.current = kitchen;
     livingRef.current = livingroom;
     bathroomRef.current = bathroom;
     balconyRef.current = balcony;
+    mallRef.current = mall;
+    marketRef.current = market;
+    worldMapRef.current = worldMap;
     scene.add(
       bedroom.roomGroup,
       kitchen.roomGroup,
       livingroom.roomGroup,
       bathroom.roomGroup,
       balcony.roomGroup,
+      mall.roomGroup,
+      market.roomGroup,
+      worldMap.roomGroup,
     );
 
     const getSceneAssets = (room: RoomId) => {
+      if (room === 'world_map') return worldMap;
+      if (room === 'mall') return mall;
+      if (room === 'market') return market;
       if (room === 'kitchen') return kitchen;
       if (room === 'livingroom') return livingroom;
       if (room === 'bathroom') return bathroom;
@@ -2226,7 +2500,7 @@ export function BedroomGameView({
       return bedroom;
     };
 
-    // Apply initial states cleanly to all 5 unified rooms
+    // Apply initial states cleanly to all arenas
     const curState = stateRef.current;
     bedroom.setWindowX(curState.bedroomWindowX);
     bedroom.itemManager.sync(curState.bedroomItems, curState.carriedItem?.room === 'bedroom' ? curState.carriedItem.uid : null, {
@@ -2281,11 +2555,43 @@ export function BedroomGameView({
     balcony.setLightState(curState.balconyLightOn);
     balcony.itemManager.updateClocksAll(simRef.current.timeHours);
 
+    mall.itemManager.sync(curState.mallItems, curState.carriedItem?.room === 'mall' ? curState.carriedItem.uid : null, {
+      lampOn: curState.mallLightOn || curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    mall.setLightState(curState.mallLightOn);
+    mall.itemManager.updateClocksAll(simRef.current.timeHours);
+
+    market.itemManager.sync(curState.marketItems, curState.carriedItem?.room === 'market' ? curState.carriedItem.uid : null, {
+      lampOn: curState.marketLightOn || curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    market.setLightState(curState.marketLightOn);
+    market.itemManager.updateClocksAll(simRef.current.timeHours);
+
+    worldMap.itemManager.sync(curState.worldMapItems, curState.carriedItem?.room === 'world_map' ? curState.carriedItem.uid : null, {
+      lampOn: curState.lampOn,
+      paintingArt: curState.paintingArt,
+      kitchenLayout: curState.kitchenLayout,
+      plateContent: curState.plateContent,
+      timeHours: simRef.current.timeHours,
+    });
+    worldMap.itemManager.updateClocksAll(simRef.current.timeHours);
+
     bedroom.roomGroup.visible = curState.activeRoom === 'bedroom';
     kitchen.roomGroup.visible = curState.activeRoom === 'kitchen';
     livingroom.roomGroup.visible = curState.activeRoom === 'livingroom';
     bathroom.roomGroup.visible = curState.activeRoom === 'bathroom';
     balcony.roomGroup.visible = curState.activeRoom === 'balcony';
+    mall.roomGroup.visible = curState.activeRoom === 'mall';
+    market.roomGroup.visible = curState.activeRoom === 'market';
+    worldMap.roomGroup.visible = curState.activeRoom === 'world_map';
 
     // Character doll
     const charAnchor = new THREE.Group();
@@ -2344,8 +2650,15 @@ export function BedroomGameView({
     };
 
     const getWorldPerPx = () => {
-      const baseZ = stateRef.current.mode === 'decorate' ? 6.65 : 5.45;
-      const dist = THREE.MathUtils.clamp(baseZ / camViewRef.current.zoom, 1.85, 11.2);
+      const baseZ =
+        stateRef.current.activeRoom === 'world_map'
+          ? stateRef.current.mode === 'decorate'
+            ? 7.6
+            : 6.9
+          : stateRef.current.mode === 'decorate'
+            ? 4.95
+            : 4.45;
+      const dist = THREE.MathUtils.clamp(baseZ / camViewRef.current.zoom, 1.85, 8.6);
       return (2 * dist * Math.tan(THREE.MathUtils.degToRad(17.5))) / Math.max(240, renderer.domElement.clientHeight);
     };
 
@@ -2358,7 +2671,8 @@ export function BedroomGameView({
     const handleWheel = (ev: WheelEvent) => {
       ev.preventDefault();
       const factor = Math.exp(-ev.deltaY * 0.0014);
-      camViewRef.current.zoom = THREE.MathUtils.clamp(camViewRef.current.zoom * factor, 0.55, 2.6);
+      camViewRef.current.zoom *= factor;
+      clampCameraView();
       scheduleCamUiSync();
     };
 
@@ -2500,18 +2814,11 @@ export function BedroomGameView({
         const midX = (pts[0].x + pts[1].x) * 0.5;
         const midY = (pts[0].y + pts[1].y) * 0.5;
         if (pinchPrev.dist > 5) {
-          camViewRef.current.zoom = THREE.MathUtils.clamp(camViewRef.current.zoom * (dist / pinchPrev.dist), 0.55, 2.6);
+          camViewRef.current.zoom *= dist / pinchPrev.dist;
           const worldPerPx = getWorldPerPx();
-          camViewRef.current.panX = THREE.MathUtils.clamp(
-            camViewRef.current.panX - (midX - pinchPrev.midX) * worldPerPx,
-            -3.2,
-            3.2,
-          );
-          camViewRef.current.panY = THREE.MathUtils.clamp(
-            camViewRef.current.panY + (midY - pinchPrev.midY) * worldPerPx,
-            -0.85,
-            1.45,
-          );
+          camViewRef.current.panX -= (midX - pinchPrev.midX) * worldPerPx;
+          camViewRef.current.panY += (midY - pinchPrev.midY) * worldPerPx;
+          clampCameraView();
           scheduleCamUiSync();
         }
         pinchPrev.dist = dist;
@@ -2528,8 +2835,9 @@ export function BedroomGameView({
         }
         if (panDrag.active) {
           const worldPerPx = getWorldPerPx();
-          camViewRef.current.panX = THREE.MathUtils.clamp(camViewRef.current.panX - dx * worldPerPx, -3.2, 3.2);
-          camViewRef.current.panY = THREE.MathUtils.clamp(camViewRef.current.panY + dy * worldPerPx, -0.85, 1.45);
+          camViewRef.current.panX -= dx * worldPerPx;
+          camViewRef.current.panY += dy * worldPerPx;
+          clampCameraView();
           panDrag.lastX = ev.clientX;
           panDrag.lastY = ev.clientY;
           renderer.domElement.style.cursor = 'grabbing';
@@ -2572,14 +2880,15 @@ export function BedroomGameView({
         }
 
         const dragUid = drag.targetUid;
+        const rBounds = getRoomWalkBounds(room);
         setActiveRoomItems(room, (prev) => {
           const dragged = prev.find((i) => i.uid === dragUid);
           if (!dragged) return prev;
           const meta = DECOR_LIBRARY[dragged.id];
           const nextX = THREE.MathUtils.clamp(
             rawX,
-            ROOM_BOUNDS.minX + meta.halfW * 0.65,
-            ROOM_BOUNDS.maxX - meta.halfW * 0.65,
+            rBounds.minX + meta.halfW * 0.65,
+            rBounds.maxX - meta.halfW * 0.65,
           );
           const childMap = new Map(drag.children.map((c) => [c.uid, c]));
 
@@ -2598,8 +2907,8 @@ export function BedroomGameView({
 
           const nextZ = THREE.MathUtils.clamp(
             rawZ,
-            ROOM_BOUNDS.minZ + meta.halfD * 0.55,
-            ROOM_BOUNDS.maxZ - meta.halfD * 0.55,
+            rBounds.minZ + meta.halfD * 0.45,
+            rBounds.maxZ - meta.halfD * 0.45,
           );
           const nextY =
             meta.surface === 'tabletop' ? getSupportingSurfaceY(nextX, nextZ, prev, dragUid) : 0;
@@ -2670,8 +2979,30 @@ export function BedroomGameView({
 
       updateNdc(ev);
       raycaster.setFromCamera(pointerNdc, camera);
-      const activeScene = getSceneAssets(stateRef.current.activeRoom);
+      const curRoom = stateRef.current.activeRoom;
+      const activeScene = getSceneAssets(curRoom);
       const winHitbox = 'windowHitbox' in activeScene ? activeScene.windowHitbox : undefined;
+
+      // World map entrance gates click handling
+      if (curRoom === 'world_map') {
+        const gHits = raycaster.intersectObjects(worldMap.gateHitboxes, false);
+        if (gHits.length > 0) {
+          const gid = gHits[0].object.userData.gateId as string | undefined;
+          const gate = gid ? WORLD_GATES.find((g) => g.id === gid) : undefined;
+          if (gate) {
+            if (Math.abs(gate.x - simRef.current.charX) < 2.15) {
+              keyActionsRef.current.enterWorldGate(gate);
+            } else {
+              simRef.current.walkTarget = { x: gate.x, z: 0.15, gateTarget: gate };
+              simRef.current.activeAction = 'walking';
+              setActivity('walking');
+              playSoftClick(stateRef.current.soundEnabled);
+            }
+            return;
+          }
+        }
+      }
+
       const hits = raycaster.intersectObjects(activeScene.itemManager.getHitboxes(winHitbox), false);
 
       if (hits.length > 0) {
@@ -2714,6 +3045,12 @@ export function BedroomGameView({
         } else if (hitId === 'patio_table' && clickedItem) {
           const nearLc = findClosestItem(items, 'lounge_chair', clickedItem.x, clickedItem.z, 3.0);
           startWalkToActivity('sitting_lounge', nearLc?.item.uid);
+        } else if (hitId === 'mall_bench') {
+          startWalkToActivity('sitting_bench', hitUid);
+        } else if (hitId === 'shop_display') {
+          triggerEmoteAction('waving', langRef.current === 'id' ? 'Melihat Etalase Toko' : 'Browsing Shop');
+        } else if (hitId === 'market_stall') {
+          triggerEmoteAction('waving', langRef.current === 'id' ? 'Melihat Lapak Pasar' : 'Browsing Stall');
         } else if (hitId === 'toilet') {
           startWalkToActivity('using_toilet', hitUid);
         } else if (hitId === 'bathroom_sink') {
@@ -2750,10 +3087,11 @@ export function BedroomGameView({
       const fHits = raycaster.intersectObject(activeScene.floorHitbox, false);
       if (fHits.length > 0) {
         const pt = fHits[0].point;
+        const rBounds = getRoomWalkBounds(curRoom);
         setContextTargetId(null);
         simRef.current.walkTarget = {
-          x: THREE.MathUtils.clamp(pt.x, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX),
-          z: THREE.MathUtils.clamp(pt.z, -0.78, 1.0),
+          x: THREE.MathUtils.clamp(pt.x, rBounds.minX, rBounds.maxX),
+          z: THREE.MathUtils.clamp(pt.z, rBounds.minZ, rBounds.maxZ),
         };
         simRef.current.activeAction = 'walking';
         setActivity('walking');
@@ -2804,6 +3142,7 @@ export function BedroomGameView({
 
     let prevQuality = stateRef.current.settings.graphicsQuality;
     let prevShadows = stateRef.current.settings.shadowsEnabled;
+    let prevTickRoom = stateRef.current.activeRoom;
 
     const tick = () => {
       if (disposed) return;
@@ -2823,21 +3162,27 @@ export function BedroomGameView({
         renderer.shadowMap.enabled = en;
         sunLight.castShadow = en;
       }
-      renderer.toneMappingExposure = gs.brightness;
-      if (Math.abs(camera.fov - gs.cameraFov) > 0.1) {
+      renderer.toneMappingExposure = gs.brightness * 1.06;
+      const curRoom = stateRef.current.activeRoom;
+      const desiredFar = curRoom === 'world_map' ? 160 : 40;
+      if (Math.abs(camera.fov - gs.cameraFov) > 0.1 || camera.far !== desiredFar) {
         camera.fov = gs.cameraFov;
+        camera.far = desiredFar;
         camera.updateProjectionMatrix();
       }
 
       const sim = simRef.current;
-      const curRoom = stateRef.current.activeRoom;
       const activeScene = getSceneAssets(curRoom);
       const roomItems = getActiveItems();
+      const walkBounds = getRoomWalkBounds(curRoom);
       bedroom.roomGroup.visible = curRoom === 'bedroom';
       kitchen.roomGroup.visible = curRoom === 'kitchen';
       livingroom.roomGroup.visible = curRoom === 'livingroom';
       bathroom.roomGroup.visible = curRoom === 'bathroom';
       balcony.roomGroup.visible = curRoom === 'balcony';
+      mall.roomGroup.visible = curRoom === 'mall';
+      market.roomGroup.visible = curRoom === 'market';
+      worldMap.roomGroup.visible = curRoom === 'world_map';
 
       if (!stateRef.current.menuOpen) {
         sim.elapsed += dt;
@@ -2856,7 +3201,11 @@ export function BedroomGameView({
         } else if (sim.activeAction === 'taking_bath' || sim.activeAction === 'taking_shower') {
           sim.energy = Math.min(100, sim.energy + dt * 4.5);
           sim.mood = Math.min(100, sim.mood + dt * 4.2);
-        } else if (sim.activeAction === 'sitting_sofa' || sim.activeAction === 'sitting_lounge') {
+        } else if (
+          sim.activeAction === 'sitting_sofa' ||
+          sim.activeAction === 'sitting_lounge' ||
+          sim.activeAction === 'sitting_bench'
+        ) {
           sim.energy = Math.min(100, sim.energy + dt * 3.2);
           sim.mood = Math.min(100, sim.mood + dt * 2.8);
         } else if (sim.activeAction === 'washing_hands' || sim.activeAction === 'using_toilet') {
@@ -2941,11 +3290,11 @@ export function BedroomGameView({
           sim.walkTarget = null;
           sim.activeAction = nextMoveAct;
           const speed =
-            (isCrouchedState ? 0.96 : wantsRun ? 2.95 : 1.72) *
+            (isCrouchedState ? 0.96 : wantsRun ? (curRoom === 'world_map' ? 4.2 : 2.95) : curRoom === 'world_map' ? 2.25 : 1.72) *
             Math.max(0.45, clampedMag) *
             gs.walkSpeedMult;
-          sim.charX = THREE.MathUtils.clamp(sim.charX + (moveX / rawLen) * speed * dt, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
-          sim.charZ = THREE.MathUtils.clamp(sim.charZ + (moveZ / rawLen) * speed * dt, -0.78, 1.0);
+          sim.charX = THREE.MathUtils.clamp(sim.charX + (moveX / rawLen) * speed * dt, walkBounds.minX, walkBounds.maxX);
+          sim.charZ = THREE.MathUtils.clamp(sim.charZ + (moveZ / rawLen) * speed * dt, walkBounds.minZ, walkBounds.maxZ);
           const targetYaw = Math.atan2(moveX, moveZ);
           let diff = targetYaw - sim.charYaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
@@ -2955,10 +3304,15 @@ export function BedroomGameView({
           const dx = sim.walkTarget.x - sim.charX;
           const dz = sim.walkTarget.z - sim.charZ;
           const dist = Math.hypot(dx, dz);
-          if (dist < 0.08) {
+          if (dist < 0.1) {
             const then = sim.walkTarget.then;
+            const gateTarget = sim.walkTarget.gateTarget;
             sim.walkTarget = null;
-            if (then) {
+            if (gateTarget) {
+              sim.activeAction = 'idle';
+              setActivity('idle');
+              keyActionsRef.current.enterWorldGate(gateTarget);
+            } else if (then) {
               sim.activeAction = then.act;
               if (then.targetUid) sim.activeSitUid = then.targetUid;
               setActivity(then.act);
@@ -2968,7 +3322,7 @@ export function BedroomGameView({
             }
           } else {
             sim.activeAction = 'walking';
-            const speed = 1.85 * gs.walkSpeedMult;
+            const speed = (curRoom === 'world_map' ? 2.45 : 1.85) * gs.walkSpeedMult;
             sim.charX += (dx / dist) * Math.min(dist, speed * dt);
             sim.charZ += (dz / dist) * Math.min(dist, speed * dt);
             const targetYaw = Math.atan2(dx, dz);
@@ -3035,9 +3389,9 @@ export function BedroomGameView({
           setNearbyPickable(bestPick);
         }
 
-        // Edge-of-room portal trigger when character walks half out left or right doorway
+        // Edge-of-room portal trigger indoors when character walks half out left or right doorway
         const nextPortal: 'left' | 'right' | null =
-          stateRef.current.mode === 'play' && gs.edgePortalEnabled
+          curRoom !== 'world_map' && stateRef.current.mode === 'play' && gs.edgePortalEnabled
             ? sim.charX <= -ROOM_BOUNDS.edgePortalTriggerX
               ? 'left'
               : sim.charX >= ROOM_BOUNDS.edgePortalTriggerX
@@ -3047,6 +3401,35 @@ export function BedroomGameView({
         if (nextPortal !== sim.edgePortalSide) {
           sim.edgePortalSide = nextPortal;
           setEdgePortalSide(nextPortal);
+        }
+
+        // World Map entrance gates & active biome district tracking
+        if (curRoom === 'world_map') {
+          let foundGate: WorldGateMeta | null = null;
+          if (stateRef.current.mode === 'play') {
+            let bestGD = 2.15;
+            for (const g of WORLD_GATES) {
+              const d = Math.abs(g.x - sim.charX);
+              if (d < bestGD && sim.charZ <= 2.25) {
+                bestGD = d;
+                foundGate = g;
+              }
+            }
+          }
+          const nextGateId = foundGate ? foundGate.id : null;
+          if (nextGateId !== sim.nearbyGateId) {
+            sim.nearbyGateId = nextGateId;
+            setNearbyGate(foundGate);
+          }
+          const activeDist =
+            WORLD_DISTRICTS.find((d) => sim.charX >= d.minX && sim.charX <= d.maxX) ?? WORLD_DISTRICTS[0];
+          if (activeDist.id !== sim.districtId) {
+            sim.districtId = activeDist.id;
+            setCurrentDistrictId(activeDist.id);
+          }
+        } else if (sim.nearbyGateId !== null) {
+          sim.nearbyGateId = null;
+          setNearbyGate(null);
         }
       }
 
@@ -3067,6 +3450,9 @@ export function BedroomGameView({
       const activeLounge =
         (activeSitItem?.id === 'lounge_chair' ? activeSitItem : undefined) ??
         roomItems.find((i) => i.id === 'lounge_chair');
+      const activeBench =
+        (activeSitItem?.id === 'mall_bench' ? activeSitItem : undefined) ??
+        roomItems.find((i) => i.id === 'mall_bench');
       const activeToilet =
         (activeSitItem?.id === 'toilet' ? activeSitItem : undefined) ??
         roomItems.find((i) => i.id === 'toilet');
@@ -3116,6 +3502,13 @@ export function BedroomGameView({
         updateRigAnimation(rig, 'pose_relaxed_sit', sim.elapsed, dt, 11);
         rig.chest.rotation.x = -0.24;
         rig.head.rotation.x = 0.08;
+      } else if (act === 'sitting_bench' && activeBench) {
+        const posXZ = localToWorldXZ(activeBench, 0.0, 0.08);
+        charAnchor.position.set(posXZ.x, 0.02, posXZ.z);
+        charAnchor.rotation.set(0, activeBench.rotY, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        updateRigAnimation(rig, 'pose_relaxed_sit', sim.elapsed, dt, 11);
       } else if (act === 'using_toilet' && activeToilet) {
         const posXZ = localToWorldXZ(activeToilet, 0.0, 0.08);
         charAnchor.position.set(posXZ.x, 0.0, posXZ.z);
@@ -3302,24 +3695,60 @@ export function BedroomGameView({
         Math.exp(-Math.pow((h - 6.3) / 1.15, 2)),
       );
 
+      clampCameraView(curRoom, stateRef.current.mode);
       const cv = camViewRef.current;
-      const baseCamX =
-        stateRef.current.mode === 'decorate'
+      const isWorld = curRoom === 'world_map';
+      const fovFactor =
+        Math.tan(THREE.MathUtils.degToRad(35 / 2)) / Math.tan(THREE.MathUtils.degToRad(gs.cameraFov / 2));
+
+      const baseCamX = isWorld
+        ? THREE.MathUtils.clamp(charAnchor.position.x, -38.5, 38.5)
+        : stateRef.current.mode === 'decorate'
           ? 0
-          : THREE.MathUtils.clamp(charAnchor.position.x * 0.44, -1.62, 1.62);
-      const baseCamZ = stateRef.current.mode === 'decorate' ? 6.65 : 5.45;
-      const baseCamY = stateRef.current.mode === 'decorate' ? 2.15 : 1.78;
+          : THREE.MathUtils.clamp(charAnchor.position.x * 0.42, -1.35, 1.35);
+      const baseCamZ = isWorld
+        ? stateRef.current.mode === 'decorate'
+          ? 7.6
+          : 6.9
+        : (stateRef.current.mode === 'decorate' ? 4.95 : 4.45) * Math.min(1.12, fovFactor);
+      const baseCamY = isWorld
+        ? stateRef.current.mode === 'decorate'
+          ? 2.65
+          : 2.32
+        : stateRef.current.mode === 'decorate'
+          ? 2.02
+          : 1.76;
+
       const targetCamX = baseCamX + cv.panX;
       const targetCamY = baseCamY + cv.panY;
-      const targetCamZ = THREE.MathUtils.clamp(baseCamZ / cv.zoom, 1.85, 11.2);
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 7.5, dt);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 7.5, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 7.5, dt);
-      camera.lookAt(
-        (camera.position.x - cv.panX) * 0.72 + cv.panX,
-        1.12 + (camera.position.y - baseCamY),
-        -0.35,
-      );
+      const targetCamZ = isWorld
+        ? THREE.MathUtils.clamp(baseCamZ / cv.zoom, 2.6, 8.6)
+        : THREE.MathUtils.clamp(baseCamZ / cv.zoom, 1.85, baseCamZ * 1.03);
+
+      if (curRoom !== prevTickRoom) {
+        prevTickRoom = curRoom;
+        camera.position.set(targetCamX, targetCamY, targetCamZ);
+      } else {
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 7.5, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 7.5, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 7.5, dt);
+      }
+
+      if (isWorld) {
+        camera.lookAt(camera.position.x, 1.38 + (camera.position.y - baseCamY), -0.35);
+        sunLight.position.set(camera.position.x + 3.4, 6.2, 5.2);
+        sunLight.target.position.set(camera.position.x, 0, 0.2);
+        sunLight.target.updateMatrixWorld();
+      } else {
+        camera.lookAt(
+          (camera.position.x - cv.panX) * 0.72 + cv.panX,
+          1.12 + (camera.position.y - baseCamY),
+          -0.35,
+        );
+        sunLight.position.set(2.8, 4.6, 4.2);
+        sunLight.target.position.set(0, 0, 0);
+        sunLight.target.updateMatrixWorld();
+      }
 
       const activeLightOn =
         curRoom === 'kitchen'
@@ -3330,7 +3759,11 @@ export function BedroomGameView({
               ? stateRef.current.bathroomLightOn
               : curRoom === 'balcony'
                 ? stateRef.current.balconyLightOn
-                : stateRef.current.lampOn;
+                : curRoom === 'mall'
+                  ? stateRef.current.mallLightOn
+                  : curRoom === 'market'
+                    ? stateRef.current.marketLightOn
+                    : stateRef.current.lampOn;
       activeScene.setWindowDayNight(h, camera.position.x);
       activeScene.itemManager.updateClocksAll(h);
       activeScene.itemManager.updateScreensAll(nightFactor, act === 'using_pc', sim.elapsed);
@@ -3345,14 +3778,25 @@ export function BedroomGameView({
         isTakingShower: act === 'taking_shower',
       });
 
-      sunLight.intensity = THREE.MathUtils.lerp(1.48, 0.24, nightFactor);
-      sunLight.color.set(duskPeak > 0.35 ? '#ffa96c' : nightFactor > 0.65 ? '#7a92cc' : '#fff2dc');
-      hemiLight.intensity = THREE.MathUtils.lerp(0.86, activeLightOn ? 0.40 : 0.22, nightFactor);
-      hemiLight.color.set(nightFactor > 0.6 ? '#4f6294' : duskPeak > 0.35 ? '#ffd4b0' : '#d9ecff');
-      fillLight.intensity = THREE.MathUtils.lerp(0.35, 0.14, nightFactor);
-      const bgCol = new THREE.Color('#272b38').lerp(new THREE.Color('#10131e'), nightFactor);
+      // Soft airy lighting & gentle low-contrast shadow balance
+      sunLight.intensity = THREE.MathUtils.lerp(isWorld ? 1.08 : 0.96, 0.42, nightFactor);
+      sunLight.color.set(duskPeak > 0.35 ? '#ffd4b0' : nightFactor > 0.65 ? '#9ab0e0' : '#fff4e4');
+      hemiLight.intensity = THREE.MathUtils.lerp(isWorld ? 1.18 : 1.04, activeLightOn ? 0.58 : 0.46, nightFactor);
+      hemiLight.color.set(nightFactor > 0.6 ? '#7d92c4' : duskPeak > 0.35 ? '#fae0c8' : '#edf4fb');
+      fillLight.intensity = THREE.MathUtils.lerp(0.68, 0.34, nightFactor);
+      scene.environmentIntensity = THREE.MathUtils.lerp(0.72, 0.38, nightFactor);
+
+      const bgCol = isWorld
+        ? new THREE.Color('#c8dceb')
+            .lerp(new THREE.Color('#e6baa0'), duskPeak * 0.65)
+            .lerp(new THREE.Color('#24304c'), nightFactor)
+        : new THREE.Color('#343b4d').lerp(new THREE.Color('#1d2334'), nightFactor);
       scene.background = bgCol;
-      if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(bgCol);
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.copy(bgCol);
+        scene.fog.near = isWorld ? 28 : 12;
+        scene.fog.far = isWorld ? 82 : 26;
+      }
 
       // Selection highlight ring in Arrange mode for whichever item UID is selected
       const selUid = stateRef.current.mode === 'decorate' ? stateRef.current.selectedUid : null;
@@ -3362,6 +3806,9 @@ export function BedroomGameView({
       livingroom.selectionRing.visible = false;
       bathroom.selectionRing.visible = false;
       balcony.selectionRing.visible = false;
+      mall.selectionRing.visible = false;
+      market.selectionRing.visible = false;
+      worldMap.selectionRing.visible = false;
       if (selectedItemObj) {
         const meta = DECOR_LIBRARY[selectedItemObj.id];
         if (meta.surface !== 'wall') {
@@ -3407,6 +3854,9 @@ export function BedroomGameView({
       livingroom.dispose();
       bathroom.dispose();
       balcony.dispose();
+      mall.dispose();
+      market.dispose();
+      worldMap.dispose();
       decorCtx.dispose();
       mats.dispose();
       disposeGroupGeometries(rig.root);
@@ -3416,15 +3866,21 @@ export function BedroomGameView({
   }, [characterConfig]);
 
   const activeItemsList =
-    activeRoom === 'kitchen'
-      ? kitchenItems
-      : activeRoom === 'livingroom'
-        ? livingItems
-        : activeRoom === 'bathroom'
-          ? bathroomItems
-          : activeRoom === 'balcony'
-            ? balconyItems
-            : bedroomItems;
+    activeRoom === 'world_map'
+      ? worldMapItems
+      : activeRoom === 'mall'
+        ? mallItems
+        : activeRoom === 'market'
+          ? marketItems
+          : activeRoom === 'kitchen'
+            ? kitchenItems
+            : activeRoom === 'livingroom'
+              ? livingItems
+              : activeRoom === 'bathroom'
+                ? bathroomItems
+                : activeRoom === 'balcony'
+                  ? balconyItems
+                  : bedroomItems;
   const selectedItemObj =
     selectedUid && selectedUid !== 'window' ? activeItemsList.find((i) => i.uid === selectedUid) : undefined;
   const selectedRotatable = selectedItemObj ? DECOR_LIBRARY[selectedItemObj.id].rotatable : false;
@@ -3437,6 +3893,7 @@ export function BedroomGameView({
   const roomHasSofa = activeItemsList.some((i) => i.id === 'sofa');
   const roomHasTv = activeItemsList.some((i) => i.id === 'tv');
   const roomHasLounge = activeItemsList.some((i) => i.id === 'lounge_chair');
+  const roomHasBench = activeItemsList.some((i) => i.id === 'mall_bench');
   const roomHasShower = activeItemsList.some((i) => i.id === 'shower_unit');
   const roomHasBathtub = activeItemsList.some((i) => i.id === 'bathtub');
   const roomHasBathSink = activeItemsList.some((i) => i.id === 'bathroom_sink');
@@ -3445,6 +3902,8 @@ export function BedroomGameView({
   const roomHasPainting = activeItemsList.some((i) => i.id === 'painting');
 
   const isNight = timeHours >= 19 || timeHours < 5.5;
+  const activeDistrict =
+    WORLD_DISTRICTS.find((d) => d.id === currentDistrictId) ?? WORLD_DISTRICTS[0];
   const activeLightState =
     activeRoom === 'kitchen'
       ? kitchenLightOn
@@ -3454,7 +3913,11 @@ export function BedroomGameView({
           ? bathroomLightOn
           : activeRoom === 'balcony'
             ? balconyLightOn
-            : lampOn;
+            : activeRoom === 'mall'
+              ? mallLightOn
+              : activeRoom === 'market'
+                ? marketLightOn
+                : lampOn;
   const activeWindowX =
     activeRoom === 'kitchen'
       ? kitchenWindowX
@@ -3493,6 +3956,7 @@ export function BedroomGameView({
       activity === 'eating_table' ||
       activity === 'sitting_sofa' ||
       activity === 'sitting_lounge' ||
+      activity === 'sitting_bench' ||
       activity === 'using_toilet'
     ) {
       return t('Stand Up', 'Berdiri');
@@ -3502,6 +3966,10 @@ export function BedroomGameView({
     if (activity === 'washing_hands') return t('Stop Washing Hands', 'Selesai Cuci Tangan');
     if (activity === 'taking_bath') return t('Step Out of Tub', 'Keluar dari Bak');
     if (activity === 'taking_shower') return t('Turn Off Shower', 'Selesai Mandi');
+
+    if (activeRoom === 'world_map' && nearbyGate) {
+      return `${t('Enter', 'Masuk')}: ${lang === 'id' ? nearbyGate.labelId : nearbyGate.labelEn}`;
+    }
 
     if (nearbyItem?.id === 'kitchen_set') {
       return nearbyItem.subZone === 'sink' ? t('Wash Dishes', 'Cuci Piring') : t('Cook at Stove', 'Masak di Kompor');
@@ -3520,6 +3988,9 @@ export function BedroomGameView({
     if (nearbyItem?.id === 'sofa' || nearbyItem?.id === 'coffee_table') return t('Sit on Sofa', 'Duduk di Sofa');
     if (nearbyItem?.id === 'tv' || nearbyItem?.id === 'tv_cabinet') return tvOn ? t('Turn Off TV', 'Matikan TV') : t('Turn On TV', 'Nyalakan TV');
     if (nearbyItem?.id === 'lounge_chair' || nearbyItem?.id === 'patio_table') return t('Relax on Lounge Chair', 'Santai di Kursi Balkon');
+    if (nearbyItem?.id === 'mall_bench') return t('Sit on Plaza Bench', 'Duduk di Bangku');
+    if (nearbyItem?.id === 'shop_display') return t('Browse Shop Display', 'Lihat Etalase Toko');
+    if (nearbyItem?.id === 'market_stall') return t('Browse Market Stall', 'Lihat Lapak Pasar');
     if (nearbyItem?.id === 'toilet') return t('Sit on Toilet', 'Pakai Toilet');
     if (nearbyItem?.id === 'bathroom_sink') return t('Wash Hands', 'Cuci Tangan');
     if (nearbyItem?.id === 'bathtub') return t('Soak in Bathtub', 'Berendam');
@@ -3599,6 +4070,30 @@ export function BedroomGameView({
               </div>
             </div>
           </div>
+        )}
+      </div>
+
+      {/* Top-Center World District Locator or Indoor Exit-to-Street Button */}
+      <div
+        className={`absolute ${
+          isFullscreen ? 'top-11 md:top-2.5' : 'top-[76px] md:top-11'
+        } left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5`}
+      >
+        {activeRoom === 'world_map' ? (
+          <div className="px-2.5 py-0.5 md:py-1 rounded-lg bg-[#141722]/36 border border-white/14 text-white text-[10px] font-medium flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+            <Compass className="w-3 h-3 text-[#f4be6c]" />
+            <span>{lang === 'id' ? activeDistrict.labelId : activeDistrict.labelEn}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => switchRoom('world_map')}
+            className="px-2.5 py-0.5 md:py-1 rounded-lg bg-[#141722]/42 hover:bg-[#141722]/65 border border-[#f4be6c]/45 text-white text-[10px] font-semibold flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
+            title={t('Exit back out onto the long street map', 'Keluar kembali ke peta jalan panjang')}
+          >
+            <LogOut className="w-3 h-3 text-[#f4be6c]" />
+            <span>{t('Exit to Street', 'Keluar ke Peta Jalan')}</span>
+          </button>
         )}
       </div>
 
@@ -3784,6 +4279,7 @@ export function BedroomGameView({
                 { id: 'kitchen', labelId: 'Dapur', labelEn: 'Kitchen' },
                 { id: 'bathroom', labelId: 'Kamar Mandi', labelEn: 'Bath' },
                 { id: 'balcony', labelId: 'Balkon', labelEn: 'Balcony' },
+                { id: 'commercial', labelId: 'Mall & Pasar', labelEn: 'Mall & Market' },
                 { id: 'decor', labelId: 'Dekor', labelEn: 'Decor' },
               ] as const
             ).map((tab) => (
@@ -3833,7 +4329,13 @@ export function BedroomGameView({
       )}
 
       {/* Window Slider Helper when in Decorate mode & Window is selected */}
-      {mode === 'decorate' && !showLibraryPicker && selectedUid === 'window' && activeRoom !== 'balcony' && (
+      {mode === 'decorate' &&
+        !showLibraryPicker &&
+        selectedUid === 'window' &&
+        activeRoom !== 'balcony' &&
+        activeRoom !== 'world_map' &&
+        activeRoom !== 'mall' &&
+        activeRoom !== 'market' && (
         <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141722]/38 border border-white/14 shadow-sm text-white text-[10px]">
           <span className="font-semibold text-[#f4be6c]">{t('Window', 'Jendela')}</span>
           <button
@@ -3868,11 +4370,28 @@ export function BedroomGameView({
         </div>
       )}
 
+      {/* Prominent Gate Entrance Button on World Map */}
+      {mode === 'play' && !menuOpen && activeRoom === 'world_map' && nearbyGate && (
+        <div className="absolute bottom-[132px] lg:bottom-16 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
+          <button
+            type="button"
+            onClick={() => enterWorldGate(nearbyGate)}
+            className="px-3.5 py-1.5 rounded-xl bg-[#f4be6c]/92 hover:bg-[#f7cd8b] text-[#1c1d26] border border-white/30 shadow-md flex items-center gap-2 text-[11px] font-bold transition-colors"
+          >
+            <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {t('Masuk', 'Masuk')}: {lang === 'id' ? nearbyGate.labelId : nearbyGate.labelEn}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-[#1c1d26]/18 font-mono text-[9.5px] leading-none">E</span>
+          </button>
+        </div>
+      )}
+
       {/* Contextual Proximity [E] & Carried Item Badge */}
       {mode === 'play' &&
         !menuOpen &&
         (carriedItem ||
-          nearbyItem ||
+          (nearbyItem && !(activeRoom === 'world_map' && nearbyGate)) ||
           activity === 'sitting_bed' ||
           activity === 'sleeping_bed' ||
           activity === 'sitting_chair' ||
@@ -3882,6 +4401,7 @@ export function BedroomGameView({
           activity === 'eating_table' ||
           activity === 'sitting_sofa' ||
           activity === 'sitting_lounge' ||
+          activity === 'sitting_bench' ||
           activity === 'using_toilet' ||
           activity === 'washing_hands' ||
           activity === 'taking_bath' ||
@@ -3903,6 +4423,7 @@ export function BedroomGameView({
             activity === 'eating_table' ||
             activity === 'sitting_sofa' ||
             activity === 'sitting_lounge' ||
+            activity === 'sitting_bench' ||
             activity === 'using_toilet' ||
             activity === 'washing_hands' ||
             activity === 'taking_bath' ||
@@ -3946,6 +4467,7 @@ export function BedroomGameView({
                   activity === 'eating_table' ||
                   activity === 'sitting_sofa' ||
                   activity === 'sitting_lounge' ||
+                  activity === 'sitting_bench' ||
                   activity === 'using_toilet' ||
                   activity === 'washing_hands' ||
                   activity === 'taking_bath' ||
@@ -3967,6 +4489,7 @@ export function BedroomGameView({
                   activity === 'eating_table' ||
                   activity === 'sitting_sofa' ||
                   activity === 'sitting_lounge' ||
+                  activity === 'sitting_bench' ||
                   activity === 'using_toilet' ||
                   activity === 'washing_hands' ||
                   activity === 'taking_bath' ||
@@ -4038,7 +4561,7 @@ export function BedroomGameView({
                 type="button"
                 onClick={triggerJump}
                 className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
-                  activity === 'jumping' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                  activity === 'jumping' ? 'bg-[#cfd6e3]/85 text-[#1c1d26]' : 'bg-white/10 text-[#e4e8f2] hover:bg-white/18'
                 }`}
                 title={t('Jump (Space)', 'Lompat (Spasi)')}
               >
@@ -4049,7 +4572,7 @@ export function BedroomGameView({
                 type="button"
                 onClick={() => triggerEmoteAction('waving', t('Waving', 'Melambai'))}
                 className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
-                  activity === 'waving' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                  activity === 'waving' ? 'bg-[#cfd6e3]/85 text-[#1c1d26]' : 'bg-white/10 text-[#e4e8f2] hover:bg-white/18'
                 }`}
                 title={t('Wave (1)', 'Lambai (1)')}
               >
@@ -4060,7 +4583,7 @@ export function BedroomGameView({
                 type="button"
                 onClick={() => triggerEmoteAction('dancing', t('Dancing', 'Menari'))}
                 className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
-                  activity === 'dancing' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                  activity === 'dancing' ? 'bg-[#cfd6e3]/85 text-[#1c1d26]' : 'bg-white/10 text-[#e4e8f2] hover:bg-white/18'
                 }`}
                 title={t('Dance (2)', 'Menari (2)')}
               >
@@ -4071,7 +4594,7 @@ export function BedroomGameView({
                 type="button"
                 onClick={() => triggerEmoteAction('stretching', t('Stretching', 'Peregangan'))}
                 className={`py-1 rounded-md text-[8.5px] font-medium flex flex-col items-center gap-0.5 transition-colors leading-none ${
-                  activity === 'stretching' ? 'bg-white/85 text-[#1c1d26]' : 'bg-white/10 text-white/90 hover:bg-white/20'
+                  activity === 'stretching' ? 'bg-[#cfd6e3]/85 text-[#1c1d26]' : 'bg-white/10 text-[#e4e8f2] hover:bg-white/18'
                 }`}
                 title={t('Stretch (3)', 'Regang (3)')}
               >
@@ -4142,20 +4665,20 @@ export function BedroomGameView({
             {mode === 'play' ? (
               <>
                 {roomHasChair && (
-                  <button type="button" onClick={() => startWalkToActivity('sitting_chair')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_chair' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                  <button type="button" onClick={() => startWalkToActivity('sitting_chair')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_chair' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                     <Armchair className="w-3 h-3" />
                     {t('Chair', 'Kursi')}
                   </button>
                 )}
                 {roomHasPc && roomHasChair && (
-                  <button type="button" onClick={() => startWalkToActivity('using_pc')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'using_pc' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                  <button type="button" onClick={() => startWalkToActivity('using_pc')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'using_pc' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                     <Laptop className="w-3 h-3" />
                     Laptop
                   </button>
                 )}
                 {roomHasBed && (
                   <>
-                    <button type="button" onClick={() => startWalkToActivity('sitting_bed')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_bed' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <button type="button" onClick={() => startWalkToActivity('sitting_bed')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_bed' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                       <BedDouble className="w-3 h-3" />
                       {t('Bed', 'Kasur')}
                     </button>
@@ -4166,7 +4689,7 @@ export function BedroomGameView({
                   </>
                 )}
                 {roomHasSofa && (
-                  <button type="button" onClick={() => startWalkToActivity('sitting_sofa')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_sofa' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                  <button type="button" onClick={() => startWalkToActivity('sitting_sofa')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_sofa' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                     <Sofa className="w-3 h-3" />
                     {t('Sofa', 'Sofa')}
                   </button>
@@ -4181,6 +4704,12 @@ export function BedroomGameView({
                   <button type="button" onClick={() => startWalkToActivity('sitting_lounge')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_lounge' ? 'bg-[#6ec89c]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                     <Armchair className="w-3 h-3" />
                     {t('Lounge', 'Santai')}
+                  </button>
+                )}
+                {roomHasBench && (
+                  <button type="button" onClick={() => startWalkToActivity('sitting_bench')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'sitting_bench' ? 'bg-[#6ec89c]/90 text-[#141724]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                    <Store className="w-3 h-3" />
+                    {t('Bench', 'Bangku')}
                   </button>
                 )}
                 {roomHasShower && (
@@ -4202,7 +4731,7 @@ export function BedroomGameView({
                   </button>
                 )}
                 {roomHasToilet && (
-                  <button type="button" onClick={() => startWalkToActivity('using_toilet')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'using_toilet' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                  <button type="button" onClick={() => startWalkToActivity('using_toilet')} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'using_toilet' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                     <Armchair className="w-3 h-3" />
                     Toilet
                   </button>
@@ -4260,15 +4789,15 @@ export function BedroomGameView({
 
                 <div className="w-px h-3.5 bg-white/14 mx-0.5 shrink-0" />
 
-                <button type="button" onClick={() => triggerEmoteAction('waving', t('Waving', 'Melambai'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'waving' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                <button type="button" onClick={() => triggerEmoteAction('waving', t('Waving', 'Melambai'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'waving' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                   <Hand className="w-3 h-3" />
                   {t('Wave', 'Lambai')}
                 </button>
-                <button type="button" onClick={() => triggerEmoteAction('dancing', t('Dancing', 'Menari'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'dancing' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                <button type="button" onClick={() => triggerEmoteAction('dancing', t('Dancing', 'Menari'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'dancing' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                   <Music className="w-3 h-3" />
                   {t('Dance', 'Menari')}
                 </button>
-                <button type="button" onClick={() => triggerEmoteAction('exercising', t('Exercise', 'Olahraga'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'exercising' ? 'bg-[#f5f7fb]/90 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
+                <button type="button" onClick={() => triggerEmoteAction('exercising', t('Exercise', 'Olahraga'))} className={`px-1.5 py-1 rounded text-[9.5px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0 ${activity === 'exercising' ? 'bg-[#cfd6e3]/82 text-[#1c1d26]' : 'text-[#d5dbee] hover:bg-white/12'}`}>
                   <Dumbbell className="w-3 h-3" />
                   {t('Sport', 'Olahraga')}
                 </button>
@@ -4327,7 +4856,10 @@ export function BedroomGameView({
 
                 <div className="w-px h-3.5 bg-white/14 mx-0.5 shrink-0" />
 
-                {activeRoom !== 'balcony' && (
+                {activeRoom !== 'balcony' &&
+                  activeRoom !== 'world_map' &&
+                  activeRoom !== 'mall' &&
+                  activeRoom !== 'market' && (
                   <button
                     type="button"
                     onClick={() => {

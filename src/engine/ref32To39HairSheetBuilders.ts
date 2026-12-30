@@ -22,13 +22,74 @@ export function crownApexPt(
   theta: number,
   radius: number,
   yOffset = 0,
-  centerZ = -0.015,
+  centerZ = -0.013,
 ): [number, number, number] {
   return [
     Math.sin(theta) * radius,
-    0.279 + yOffset,
+    0.284 + yOffset,
     centerZ + Math.cos(theta) * radius,
   ];
+}
+
+/**
+ * Compact closed-pole hair crown patch sealing the exact top skull ring (y = 0.252..0.2865)
+ * underneath radiating hair sheets so zero bald scalp hole ever shows from top-down camera angles
+ * on either male (y = 0.280) or female (y = 0.278) heads.
+ */
+export function addCrownPolePatch(
+  slot: THREE.Group,
+  mat: THREE.Material,
+  prefix: string,
+): void {
+  const rings = [
+    { y: 0.2865, rx: 0.0, rz: 0.0, oz: -0.013 },
+    { y: 0.2845, rx: 0.022, rz: 0.025, oz: -0.013 },
+    { y: 0.2810, rx: 0.036, rz: 0.040, oz: -0.013 },
+    { y: 0.2740, rx: 0.052, rz: 0.058, oz: -0.014 },
+    { y: 0.2640, rx: 0.069, rz: 0.077, oz: -0.015 },
+    { y: 0.2500, rx: 0.084, rz: 0.095, oz: -0.017 },
+  ];
+  const lonSegs = 28;
+  const cols = lonSegs + 1;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let r = 0; r < rings.length; r++) {
+    const ring = rings[r];
+    const v = r / (rings.length - 1);
+    for (let c = 0; c <= lonSegs; c++) {
+      const u = c / lonSegs;
+      const th = u * Math.PI * 2 - Math.PI;
+      positions.push(
+        Math.sin(th) * ring.rx,
+        ring.y,
+        ring.oz + Math.cos(th) * ring.rz,
+      );
+      uvs.push(u, 1 - v);
+    }
+  }
+
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let c = 0; c < lonSegs; c++) {
+      const i0 = r * cols + c;
+      const i1 = i0 + 1;
+      const i2 = (r + 1) * cols + c;
+      const i3 = i2 + 1;
+      indices.push(i0, i2, i1, i1, i2, i3);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.name = `${prefix}_CrownPolePatch`;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  slot.add(mesh);
 }
 
 /**

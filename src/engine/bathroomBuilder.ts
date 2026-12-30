@@ -32,11 +32,11 @@ function makeBathroomFloorTexture(maxAniso: number): THREE.CanvasTexture {
   for (let y = 0; y < cells; y++) {
     for (let x = 0; x < cells; x++) {
       const alt = (x + y) % 2 === 0;
-      ctx.fillStyle = alt ? '#edf2f4' : '#dfe7ec';
+      ctx.fillStyle = alt ? '#ccd7dd' : '#bfccd4';
       ctx.fillRect(x * sz, y * sz, sz, sz);
-      ctx.fillStyle = alt ? 'rgba(255,255,255,0.25)' : 'rgba(130,152,168,0.08)';
+      ctx.fillStyle = alt ? 'rgba(255,255,255,0.12)' : 'rgba(110,132,148,0.06)';
       ctx.fillRect(x * sz + 3, y * sz + 3, sz - 6, sz - 6);
-      ctx.strokeStyle = '#c5d1d9';
+      ctx.strokeStyle = '#aebdc6';
       ctx.lineWidth = 3;
       ctx.strokeRect(x * sz, y * sz, sz, sz);
     }
@@ -57,30 +57,30 @@ function makeBathroomWallTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
 
   const grd = ctx.createLinearGradient(0, 0, 0, 175);
-  grd.addColorStop(0, '#eef4f6');
-  grd.addColorStop(1, '#e3edf1');
+  grd.addColorStop(0, '#cfdbe0');
+  grd.addColorStop(1, '#c3d1d8');
   ctx.fillStyle = grd;
   ctx.fillRect(0, 0, 512, 175);
 
-  // Full tiled lower bathroom wall (cool spa aqua-white ceramic tiles)
-  ctx.fillStyle = '#dde9ee';
+  // Calm misty stone-ceramic lower bathroom wall tiles
+  ctx.fillStyle = '#c1cfd6';
   ctx.fillRect(0, 175, 512, 337);
   const tileW = 64;
   const tileH = 34;
-  ctx.strokeStyle = '#c2d3dc';
+  ctx.strokeStyle = '#aabac4';
   ctx.lineWidth = 2;
   for (let row = 0; row < 10; row++) {
     const y0 = 175 + row * tileH;
     const offset = row % 2 === 0 ? 0 : tileW / 2;
     for (let x = -tileW; x < 512 + tileW; x += tileW) {
-      ctx.fillStyle = (row + Math.floor(x / tileW)) % 2 === 0 ? '#eef6f8' : '#e1eef3';
+      ctx.fillStyle = (row + Math.floor(x / tileW)) % 2 === 0 ? '#cddae0' : '#c0cfd7';
       ctx.fillRect(x + offset + 2, y0 + 2, tileW - 4, tileH - 4);
       ctx.strokeRect(x + offset, y0, tileW, tileH);
     }
   }
 
   // Tile border trim rail
-  ctx.fillStyle = '#8eb8c8';
+  ctx.fillStyle = '#7ca3b3';
   ctx.fillRect(0, 169, 512, 9);
 
   const tex = new THREE.CanvasTexture(c);
@@ -124,14 +124,14 @@ export function buildBathroomScene(
   const floorTex = track(makeBathroomFloorTexture(maxAniso));
   const wallTex = track(makeBathroomWallTexture(maxAniso));
 
-  const matWall = track(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.35, metalness: 0.04 }));
-  const matFloor = track(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.28, metalness: 0.05 }));
+  const matWall = track(new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.45, metalness: 0.03 }));
+  const matFloor = track(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.38, metalness: 0.03 }));
   const matFrostedGlass = track(
     new THREE.MeshStandardMaterial({
-      color: '#e6f5fa',
-      roughness: 0.4,
+      color: '#cfe2eb',
+      roughness: 0.45,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.28,
       depthWrite: false,
     }),
   );
@@ -242,10 +242,10 @@ export function buildBathroomScene(
   // Coastal Bay Day & Night Backdrop behind bathroom window
   const backdropGeo = track(new THREE.PlaneGeometry(4.2, 2.36));
   const windowDayMat = track(
-    new THREE.MeshBasicMaterial({ map: dayTex, transparent: true, opacity: 1, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: dayTex, color: '#e4e8ee', transparent: true, opacity: 1, depthWrite: false }),
   );
   const windowNightMat = track(
-    new THREE.MeshBasicMaterial({ map: nightTex, transparent: true, opacity: 0, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: nightTex, color: '#dce2ee', transparent: true, opacity: 0, depthWrite: false }),
   );
   const windowTintMat = track(
     new THREE.MeshBasicMaterial({ color: '#ff9e5e', transparent: true, opacity: 0, depthWrite: false }),
@@ -260,18 +260,18 @@ export function buildBathroomScene(
   windowTintMesh.position.set(currentWinX, backdropY, wallZ - 0.70);
   roomGroup.add(windowDayMesh, windowNightMesh, windowTintMesh);
 
-  // Flush bright ceiling light + soft mirror light
+  // Soft flush ceiling light
   const ceilingFixture = new THREE.Mesh(
     track(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 20)),
     decorCtx.matBrass,
   );
   ceilingFixture.position.set(0, 3.04, -0.15);
   const ceilingLensMat = track(
-    new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#e6f5ff', emissiveIntensity: 1.6, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: '#e3edf4', emissive: '#cde2ef', emissiveIntensity: 0.85, roughness: 0.28 }),
   );
   const ceilingLens = new THREE.Mesh(track(new THREE.CylinderGeometry(0.20, 0.20, 0.03, 20)), ceilingLensMat);
   ceilingLens.position.set(0, 3.01, -0.15);
-  const bathLight = new THREE.PointLight('#eef8ff', 2.4, 7.2, 1.5);
+  const bathLight = new THREE.PointLight('#dce9f2', 1.2, 7.2, 1.5);
   bathLight.position.set(0, 2.75, -0.15);
   roomGroup.add(ceilingFixture, ceilingLens, bathLight);
 
@@ -345,8 +345,8 @@ export function buildBathroomScene(
 
   const setLightState = (on: boolean) => {
     bathLight.visible = on;
-    ceilingLensMat.emissiveIntensity = on ? 1.65 : 0;
-    ceilingLensMat.color.set(on ? '#ffffff' : '#cad4dc');
+    ceilingLensMat.emissiveIntensity = on ? 0.85 : 0;
+    ceilingLensMat.color.set(on ? '#e3edf4' : '#b7c4cc');
     itemManager.setLampStateAll(on);
   };
 

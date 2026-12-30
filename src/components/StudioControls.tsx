@@ -203,11 +203,11 @@ export function TouchSafeSlider({
   const pct = span > 0 ? Math.min(100, Math.max(0, ((value - min) / span) * 100)) : 0;
 
   const isDark = variant === 'dark';
-  const trackBg = isDark ? 'bg-white/15' : 'bg-[#dde2ec]';
-  const fillBg = accentClass ?? (isDark ? 'bg-indigo-400' : 'bg-[#2f2a48]');
+  const trackBg = isDark ? 'bg-white/15' : 'bg-[#ccd3e0]';
+  const fillBg = accentClass ?? (isDark ? 'bg-indigo-400' : 'bg-[#322d4c]');
   const thumbCls = isDark
-    ? 'bg-white border-indigo-400 shadow-sm'
-    : 'bg-white border-[#2f2a48] shadow-xs';
+    ? 'bg-[#e6eaf2] border-indigo-400 shadow-sm'
+    : 'bg-[#eceff4] border-[#322d4c] shadow-xs';
 
   return (
     <div
@@ -313,8 +313,8 @@ export function OptionGrid<T extends string>({
             onClick={() => onChange(opt.id)}
             className={`px-2.5 py-2 text-[12px] font-medium rounded-lg border text-left transition-colors truncate whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#383254] ${
               active
-                ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                : 'bg-white text-[#2e313e] border-[#dde2ec] hover:border-[#b9c1d2] hover:bg-[#f2f4f8]'
+                ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                : 'bg-[#eceff4] text-[#2e313e] border-[#c8d0de] hover:border-[#a7b2c7] hover:bg-[#dfe4ee]'
             }`}
             title={opt.label}
           >
@@ -387,7 +387,7 @@ export function SegmentedSubTabs<T extends string>({
   onChange,
 }: SegmentedSubTabsProps<T>) {
   return (
-    <div className="flex items-center gap-1 p-1 rounded-lg bg-[#eceff5] mb-3">
+    <div className="flex items-center gap-1 p-1 rounded-lg bg-[#d4dae5] mb-3">
       {tabs.map((t) => {
         const isOn = t.id === active;
         return (
@@ -397,8 +397,8 @@ export function SegmentedSubTabs<T extends string>({
             onClick={() => onChange(t.id)}
             className={`flex-1 py-1.5 px-2 text-[12px] font-medium rounded-md transition-colors whitespace-nowrap truncate ${
               isOn
-                ? 'bg-white text-[#1c1d26] shadow-xs'
-                : 'text-[#5b6072] hover:text-[#1c1d26]'
+                ? 'bg-[#eceff4] text-[#1f222e] shadow-xs'
+                : 'text-[#4f5466] hover:text-[#1f222e]'
             }`}
           >
             {t.label}
@@ -457,9 +457,9 @@ export function JogPositionPad({
   ];
 
   return (
-    <div className="p-2.5 bg-[#f4f6fa] border border-[#dce1ec] rounded-lg space-y-2">
+    <div className="p-2.5 bg-[#dce1eb] border border-[#c8d0de] rounded-lg space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-[#1c1d26]">{resolvedTitle}</span>
+        <span className="text-[11px] font-semibold text-[#1f222e]">{resolvedTitle}</span>
         <div className="flex items-center gap-1">
           {JOG_STEPS.map((st) => (
             <button
@@ -468,8 +468,8 @@ export function JogPositionPad({
               onClick={() => setActiveStep(st.value)}
               className={`px-1.5 py-0.5 text-[10px] font-mono-tabular rounded border transition-colors ${
                 Math.abs(activeStep - st.value) < 0.0001
-                  ? 'bg-[#2f2a48] text-white border-[#2f2a48]'
-                  : 'bg-white text-[#555a6c] border-[#d3d9e6] hover:bg-[#eef1f7]'
+                  ? 'bg-[#322d4c] text-[#eef1f7] border-[#322d4c]'
+                  : 'bg-[#eceff4] text-[#4c5163] border-[#c4ccda] hover:bg-[#dfe4ee]'
               }`}
             >
               {st.label}
@@ -478,7 +478,7 @@ export function JogPositionPad({
           <button
             type="button"
             onClick={onReset}
-            className="ml-1 px-1.5 py-0.5 text-[10px] font-medium rounded border border-[#d3d9e6] bg-white text-[#484d5e] hover:bg-[#eef1f7]"
+            className="ml-1 px-1.5 py-0.5 text-[10px] font-medium rounded border border-[#c4ccda] bg-[#eceff4] text-[#454a5c] hover:bg-[#dfe4ee]"
             title={t('Reset position', 'Reset posisi')}
           >
             Reset
@@ -494,7 +494,7 @@ export function JogPositionPad({
               <button
                 type="button"
                 onClick={() => onChange(ax.key, roundVal(ax.value - activeStep))}
-                className="px-2 py-1 text-[11px] font-medium rounded bg-white border border-[#cfd5e2] text-[#2c3040] hover:bg-[#e8ecf4] active:scale-95 transition-all"
+                className="px-2 py-1 text-[11px] font-medium rounded bg-[#eceff4] border border-[#c0c8d6] text-[#2c3040] hover:bg-[#dfe4ee] active:scale-95 transition-all"
               >
                 {ax.negLabel}
               </button>
@@ -504,7 +504,7 @@ export function JogPositionPad({
               <button
                 type="button"
                 onClick={() => onChange(ax.key, roundVal(ax.value + activeStep))}
-                className="px-2 py-1 text-[11px] font-medium rounded bg-white border border-[#cfd5e2] text-[#2c3040] hover:bg-[#e8ecf4] active:scale-95 transition-all"
+                className="px-2 py-1 text-[11px] font-medium rounded bg-[#eceff4] border border-[#c0c8d6] text-[#2c3040] hover:bg-[#dfe4ee] active:scale-95 transition-all"
               >
                 {ax.posLabel}
               </button>

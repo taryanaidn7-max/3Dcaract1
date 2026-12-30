@@ -6,6 +6,9 @@ import { addCurlyStrandCluster, addFeatheredStrandCluster } from './strandCluste
 import { buildRef31AsymSweptSpikes } from './ref31HairSheetBuilder';
 import { buildRef32To39FrontHair } from './ref32To39HairSheetBuilders';
 import { buildRef40To52FrontHair } from './ref40To52HairSheetBuilders';
+import { buildRef53To73FrontHair } from './ref53To73HairBundleBuilder';
+import { buildRef74To94FrontHair } from './ref74To94MaleHairBundleBuilder';
+import { buildRef95To115FrontHair } from './ref95To115Preview3HairBuilder';
 
 const SKULL_REF = [
   { y: 0.040, rx: 0.086, rz: 0.095, oz: -0.002 },
@@ -2148,7 +2151,10 @@ export function buildRefCollectionFrontHair(
     default:
       return (
         buildRef32To39FrontHair(slot, hair, mats) ||
-        buildRef40To52FrontHair(slot, hair, mats)
+        buildRef40To52FrontHair(slot, hair, mats) ||
+        buildRef53To73FrontHair(slot, hair, mats) ||
+        buildRef74To94FrontHair(slot, hair, mats) ||
+        buildRef95To115FrontHair(slot, hair, mats)
       );
   }
 }

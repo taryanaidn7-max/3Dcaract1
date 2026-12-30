@@ -263,7 +263,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.88;
+    renderer.toneMappingExposure = 0.80;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -294,6 +294,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.48;
     roomEnv.dispose();
     pmrem.dispose();
 
@@ -335,12 +336,12 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     });
     controlsRef.current = controls;
 
-    // Sculptural Studio Porcelain Lighting Rig (Balanced directional modeling, zero glare, rich contours)
-    const hemiLight = new THREE.HemisphereLight('#dce2f0', '#b5948d', 0.52);
+    // Balanced Studio Porcelain Lighting Rig (soft contrast, zero blown-out white glare)
+    const hemiLight = new THREE.HemisphereLight('#d6dceb', '#ad8f88', 0.56);
     hemiLight.position.set(0, 5, 0);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight('#fff5ee', 1.12);
+    const keyLight = new THREE.DirectionalLight('#f9efe6', 0.94);
     keyLight.position.set(2.4, 3.1, 2.3);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -354,18 +355,18 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    // Subtle warm rose fill so shadow side stays warm-peach while preserving crisp 3D body & fabric contours
-    const fillLight = new THREE.DirectionalLight('#f2d6ce', 0.30);
+    // Warm soft fill light so shadows stay gentle and contrast is reduced
+    const fillLight = new THREE.DirectionalLight('#ecd0c8', 0.34);
     fillLight.position.set(-2.5, 1.5, 1.5);
     scene.add(fillLight);
 
-    // Controlled rim light separating dark obsidian-violet hair from dark studio backdrop without blowing out skin
-    const rimLight = new THREE.DirectionalLight('#dcd5ff', 0.72);
+    // Controlled rim light separating hair from dark studio backdrop without white glare
+    const rimLight = new THREE.DirectionalLight('#d0cae8', 0.52);
     rimLight.position.set(-0.6, 2.3, -2.8);
     scene.add(rimLight);
 
     // Soft secondary edge backlight
-    const edgeRim = new THREE.DirectionalLight('#cfd9f5', 0.28);
+    const edgeRim = new THREE.DirectionalLight('#c5cfe6', 0.22);
     edgeRim.position.set(1.8, 1.9, -2.2);
     scene.add(edgeRim);
 
