@@ -216,13 +216,16 @@ export function createHairSheetBlade(opts: SheetBladeOptions): THREE.BufferGeome
       tuckOffset = (1 - rs) * tRoot * 0.45;
     }
 
-    // Enforce sleek thin leaf proportion on wide hair sheets (no banana bulk on side bangs/crests)
+    // Slightly fuller sculpted sheet thickness so strands read solidly in 3D without turning banana-like
+    th *= 1.24;
     if (w >= 0.006) {
-      th = Math.min(th, w * 0.22);
+      th = Math.min(th, w * 0.30);
+    } else {
+      th = Math.min(th, w * 0.46);
     }
 
-    const effEdgePinch = w >= 0.006 ? Math.max(edgePinch, 0.70) : edgePinch;
-    const effInnerFlatten = w >= 0.006 ? Math.max(innerFlatten, 0.72) : innerFlatten;
+    const effEdgePinch = w >= 0.006 ? Math.max(edgePinch * 0.90, 0.62) : edgePinch;
+    const effInnerFlatten = w >= 0.006 ? Math.max(innerFlatten * 0.85, 0.58) : innerFlatten;
 
     const angTw = twist * t;
     const cosTw = Math.cos(angTw);

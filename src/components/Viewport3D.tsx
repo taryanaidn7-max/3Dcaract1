@@ -91,8 +91,19 @@ interface Viewport3DProps {
   enableJointGizmo: boolean;
   showGrid: boolean;
   turntableSpin: boolean;
+  headHairOnly?: boolean;
   customAttachments: CustomGLBAttachment[];
 }
+
+const HEAD_HAIR_VISIBLE_SLOTS = new Set<string>([
+  'head',
+  'hairTop',
+  'hairFront',
+  'hairSideLeft',
+  'hairSideRight',
+  'hairBack',
+  'hairAccessory',
+]);
 
 const CAMERA_PRESETS: Record<
   CameraViewId,
@@ -156,6 +167,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     enableJointGizmo,
     showGrid,
     turntableSpin,
+    headHairOnly = false,
     customAttachments,
   },
   ref,
@@ -178,6 +190,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   const skelHelperRef = useRef<THREE.SkeletonHelper | null>(null);
   const stickmanRef = useRef<JointStickmanRig | null>(null);
   const gridHelperRef = useRef<THREE.GridHelper | null>(null);
+  const floorShadowRef = useRef<THREE.Mesh | null>(null);
+  const contactPlaneRef = useRef<THREE.Mesh | null>(null);
   const backdropTexRef = useRef<THREE.Texture | null>(null);
   const customModelsMapRef = useRef<Map<string, THREE.Group>>(new Map());
   const hoveredJointRef = useRef<ArticulatedJointId | null>(null);
@@ -201,6 +215,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     jointOverrides,
     hipsOffsetY,
     enableJointGizmo,
+    showGrid,
+    headHairOnly,
     elapsed: 0,
   });
   animStateRef.current.animationId = animationId;
@@ -213,6 +229,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   animStateRef.current.jointOverrides = jointOverrides;
   animStateRef.current.hipsOffsetY = hipsOffsetY;
   animStateRef.current.enableJointGizmo = enableJointGizmo;
+  animStateRef.current.showGrid = showGrid;
+  animStateRef.current.headHairOnly = headHairOnly;
 
   const camTransitionRef = useRef<{
     active: boolean;
@@ -378,6 +396,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     floorShadow.rotation.x = -Math.PI / 2;
     floorShadow.receiveShadow = true;
     scene.add(floorShadow);
+    floorShadowRef.current = floorShadow;
 
     const contactTex = createContactShadowTexture();
     const contactPlane = new THREE.Mesh(
@@ -391,6 +410,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     contactPlane.rotation.x = -Math.PI / 2;
     contactPlane.position.y = 0.002;
     scene.add(contactPlane);
+    contactPlaneRef.current = contactPlane;
 
     const grid = new THREE.GridHelper(6, 24, '#3a4158', '#242838');
     grid.position.y = 0.001;
@@ -683,6 +703,15 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
         stickmanRef.current.update(anim.selectedJoint, hoveredJointRef.current);
       }
       if (activeCamRef.current) {
+        if (gridHelperRef.current) {
+          const camY = activeCamRef.current.position.y;
+          const belowFloor = camY <= 0.02;
+          const lookingUpAtHead =
+            anim.headHairOnly &&
+            controlsRef.current !== null &&
+            camY < controlsRef.current.target.y - 0.05;
+          gridHelperRef.current.visible = anim.showGrid && !belowFloor && !lookingUpAtHead;
+        }
         renderer.render(scene, activeCamRef.current);
       }
 
@@ -1121,13 +1150,63 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       if (grp.parent !== targetBone) {
         targetBone.add(grp);
       }
-      grp.visible = att.visible;
+      grp.visible = headHairOnly ? att.visible && att.boneTarget === 'Head' : att.visible;
       grp.scale.setScalar(att.scale);
       grp.position.set(att.offsetX, att.offsetY, att.offsetZ);
       grp.rotation.set(att.rotX, att.rotY, att.rotZ);
       applyCustomGLBMaterial(grp, att.material);
     }
-  }, [customAttachments]);
+  }, [customAttachments, headHairOnly]);
+
+  // Head & Hair Only isolation view (clean mannequin hair-preview mode)
+  useEffect(() => {
+    const rig = rigRef.current;
+    if (!rig) return;
+
+    if (floorShadowRef.current) floorShadowRef.current.visible = !headHairOnly;
+    if (contactPlaneRef.current) contactPlaneRef.current.visible = !headHairOnly;
+
+    if (headHairOnly) {
+      for (const [key, slot] of Object.entries(rig.slots)) {
+        slot.visible = HEAD_HAIR_VISIBLE_SLOTS.has(key);
+      }
+      return;
+    }
+
+    // Restore full character visibility respecting modular body toggles
+    for (const slot of Object.values(rig.slots)) {
+      slot.visible = true;
+    }
+    const vm = config.visibleModules;
+    rig.slots.head.visible = vm.head;
+    rig.slots.neck.visible = vm.neck;
+    rig.slots.torso.visible = vm.torso;
+    rig.slots.leftShoulder.visible = vm.shoulders;
+    rig.slots.rightShoulder.visible = vm.shoulders;
+    rig.slots.leftUpperArm.visible = vm.upperArms;
+    rig.slots.rightUpperArm.visible = vm.upperArms;
+    rig.slots.leftLowerArm.visible = vm.lowerArms;
+    rig.slots.rightLowerArm.visible = vm.lowerArms;
+    rig.slots.leftHand.visible = vm.hands;
+    rig.slots.leftFingers.visible = vm.hands;
+    rig.slots.leftFingersMid.visible = vm.hands;
+    rig.slots.leftFingersDistal.visible = vm.hands;
+    rig.slots.leftThumb.visible = vm.hands;
+    rig.slots.leftThumbMid.visible = vm.hands;
+    rig.slots.rightHand.visible = vm.hands;
+    rig.slots.rightFingers.visible = vm.hands;
+    rig.slots.rightFingersMid.visible = vm.hands;
+    rig.slots.rightFingersDistal.visible = vm.hands;
+    rig.slots.rightThumb.visible = vm.hands;
+    rig.slots.rightThumbMid.visible = vm.hands;
+    rig.slots.hip.visible = vm.hip;
+    rig.slots.leftUpperLeg.visible = vm.upperLegs;
+    rig.slots.rightUpperLeg.visible = vm.upperLegs;
+    rig.slots.leftLowerLeg.visible = vm.lowerLegs;
+    rig.slots.rightLowerLeg.visible = vm.lowerLegs;
+    rig.slots.leftFoot.visible = vm.feet;
+    rig.slots.rightFoot.visible = vm.feet;
+  }, [headHairOnly, config]);
 
   // Imperative actions exposed to parent Studio App
   useImperativeHandle(ref, () => ({

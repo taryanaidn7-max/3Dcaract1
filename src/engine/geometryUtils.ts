@@ -283,10 +283,13 @@ export function createSculptedHairLock(opts: HairLockOptions): THREE.BufferGeome
       inwardTuck = (1 - rSmooth) * thickStart * 0.30;
     }
 
-    // Enforce thin flat leaf proportions ("tipis kaya daun, bukan pisang") on all wide locks/side-bangs
-    // while keeping very fine round wisps/spirals (w < 0.0055) naturally delicate
+    // Slightly fuller sculpted strand thickness so strands don't read paper-thin,
+    // while keeping crisp leaf/lens edges and cupped underside (never puffy banana tubes)
+    th *= 1.24;
     if (w > 0.0055) {
-      th = Math.min(th, w * 0.22);
+      th = Math.min(th, w * 0.30);
+    } else {
+      th = Math.min(th, w * 0.46);
     }
 
     // Fade strand grooves near root and tip so caps stay watertight and silky
@@ -297,7 +300,7 @@ export function createSculptedHairLock(opts: HairLockOptions): THREE.BufferGeome
     const cosTw = Math.cos(angleTwist);
     const sinTw = Math.sin(angleTwist);
 
-    const leafPinch = w > 0.0055 ? Math.max(0.68, ridgeSharpness) : Math.max(0.45, ridgeSharpness);
+    const leafPinch = w > 0.0055 ? Math.max(0.60, ridgeSharpness) : Math.max(0.42, ridgeSharpness);
 
     for (let j = 0; j <= radialSegments; j++) {
       const u = j / radialSegments;
@@ -316,7 +319,7 @@ export function createSculptedHairLock(opts: HairLockOptions): THREE.BufferGeome
       const localY =
         (sp >= 0
           ? sp * th * edgePinch * (1 + strandWave * 0.65) + Math.pow(sp, 2.0) * th * 0.22
-          : sp * th * edgePinch * 0.36) -
+          : sp * th * edgePinch * 0.44) -
         inwardTuck;
 
       const rx = localX * cosTw - localY * sinTw;

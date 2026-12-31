@@ -9,6 +9,7 @@ import {
   addUpwardConvergingBunBase,
   crownApexPt,
 } from './ref32To39HairSheetBuilders';
+import { addCurlyStrandCluster } from './strandClusters';
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -675,44 +676,82 @@ function buildRef81MaleWindsweptFlameCrop(slot: THREE.Group, hair: HairConfig, m
   );
 }
 
-/** #82 (R4C3) — Male Bubbly Sculpted Afro Curls */
+/** #82 (R4C3) — Male Layered Curly Crown Crop (stacked hair strands, zero spheres) */
 function buildRef82MaleBubbleAfroPuff(slot: THREE.Group, hair: HairConfig, mats: CharacterMaterialSet) {
   const v = hair.volume;
-  addClosedFadeCap(slot, mats.hairUndercut, v, 'Ref82_Fade', 0.212, 0.130, 0.094, 0.003);
+  addClosedFadeCap(slot, mats.hairUndercut, v, 'Ref82_Fade', 0.210, 0.130, 0.094, 0.003);
   addCrownPolePatch(slot, mats.hair, 'Ref82_Crown');
 
-  // Plump matte-sculpted bubble spheres clustering richly over the crown
-  const bubbles: Array<[number, number, number, number]> = [
-    [0.0, 0.300, 0.010, 0.044],
-    [-0.046, 0.292, 0.024, 0.040],
-    [0.046, 0.292, 0.024, 0.040],
-    [-0.024, 0.266, 0.068, 0.038],
-    [0.028, 0.268, 0.066, 0.038],
-    [-0.072, 0.260, 0.048, 0.036],
-    [0.074, 0.262, 0.046, 0.036],
-    [-0.094, 0.236, 0.008, 0.038],
-    [0.094, 0.236, 0.008, 0.038],
-    [-0.068, 0.278, -0.042, 0.040],
-    [0.068, 0.278, -0.042, 0.040],
-    [0.0, 0.296, -0.046, 0.042],
-    [-0.078, 0.236, -0.078, 0.036],
-    [0.078, 0.236, -0.078, 0.036],
-    [0.0, 0.252, -0.096, 0.040],
-    [0.0, 0.218, 0.088, 0.032],
-    [-0.056, 0.228, 0.078, 0.032],
-    [0.056, 0.228, 0.078, 0.032],
-    [-0.098, 0.194, -0.034, 0.032],
-    [0.098, 0.194, -0.034, 0.032],
+  // Foundation ring of overlapping upward-curled crown strands sealing the fade-to-crown transition
+  const baseLocks = 14;
+  for (let i = 0; i < baseLocks; i++) {
+    const th = wrapAngle((i / baseLocks) * Math.PI * 2);
+    const sinT = Math.sin(th);
+    const cosT = Math.cos(th);
+    const yEdge = Math.abs(th) < 1.0 ? 0.204 : 0.194;
+    addHairLock(
+      slot,
+      mats.hair,
+      v,
+      `Ref82_BaseLock_${i}`,
+      [
+        skullPt(th, yEdge, 0.006),
+        skullPt(th + 0.06, yEdge + 0.046, 0.022),
+        [sinT * 0.068, 0.292, -0.014 + cosT * 0.072],
+        crownApexPt(th + 0.14, 0.018, 0.010),
+      ],
+      0.024,
+      0.010,
+      [sinT, 0.45, cosT],
+      0.003,
+      0.50,
+      0.20,
+    );
+  }
+
+  // Multi-tier stacked layers of curly hair strand clusters covering the afro crown
+  const clusters: Array<{ c: [number, number, number]; n: [number, number, number]; r: number }> = [
+    // Lower brow & temple fringe curl layer
+    { c: [0.0, 0.216, 0.088], n: [0.0, 0.35, 0.94], r: 0.036 },
+    { c: [-0.052, 0.222, 0.076], n: [-0.46, 0.38, 0.80], r: 0.036 },
+    { c: [0.052, 0.222, 0.076], n: [0.46, 0.38, 0.80], r: 0.036 },
+    { c: [-0.092, 0.214, 0.034], n: [-0.84, 0.35, 0.42], r: 0.036 },
+    { c: [0.092, 0.214, 0.034], n: [0.84, 0.35, 0.42], r: 0.036 },
+    { c: [-0.096, 0.202, -0.030], n: [-0.90, 0.32, -0.28], r: 0.036 },
+    { c: [0.096, 0.202, -0.030], n: [0.90, 0.32, -0.28], r: 0.036 },
+    { c: [-0.068, 0.212, -0.082], n: [-0.55, 0.36, -0.75], r: 0.038 },
+    { c: [0.068, 0.212, -0.082], n: [0.55, 0.36, -0.75], r: 0.038 },
+    { c: [0.0, 0.218, -0.098], n: [0.0, 0.38, -0.92], r: 0.040 },
+    // Mid crown stacked curl tier
+    { c: [-0.026, 0.264, 0.064], n: [-0.24, 0.64, 0.72], r: 0.042 },
+    { c: [0.028, 0.264, 0.064], n: [0.24, 0.64, 0.72], r: 0.042 },
+    { c: [-0.072, 0.258, 0.034], n: [-0.66, 0.62, 0.42], r: 0.040 },
+    { c: [0.072, 0.258, 0.034], n: [0.66, 0.62, 0.42], r: 0.040 },
+    { c: [-0.082, 0.252, -0.028], n: [-0.74, 0.62, -0.26], r: 0.040 },
+    { c: [0.082, 0.252, -0.028], n: [0.74, 0.62, -0.26], r: 0.040 },
+    { c: [-0.052, 0.258, -0.072], n: [-0.46, 0.62, -0.64], r: 0.040 },
+    { c: [0.052, 0.258, -0.072], n: [0.46, 0.62, -0.64], r: 0.040 },
+    { c: [0.0, 0.262, -0.086], n: [0.0, 0.62, -0.78], r: 0.042 },
+    // Top apex curly crown layer
+    { c: [0.0, 0.292, 0.014], n: [0.0, 0.96, 0.28], r: 0.044 },
+    { c: [-0.044, 0.286, 0.008], n: [-0.40, 0.90, 0.16], r: 0.040 },
+    { c: [0.044, 0.286, 0.008], n: [0.40, 0.90, 0.16], r: 0.040 },
+    { c: [0.0, 0.288, -0.042], n: [0.0, 0.92, -0.38], r: 0.044 },
   ];
-  const geom = new THREE.SphereGeometry(1, 14, 12);
-  bubbles.forEach(([x, y, z, r], idx) => {
-    const m = new THREE.Mesh(geom, mats.hair);
-    m.name = `Ref82_Bubble_${idx}`;
-    m.position.set(x, y, z);
-    m.scale.setScalar(r * (0.94 + v * 0.06));
-    m.castShadow = true;
-    m.receiveShadow = true;
-    slot.add(m);
+
+  clusters.forEach((cl, idx) => {
+    addCurlyStrandCluster(slot, mats.hair, {
+      center: cl.c,
+      normal: cl.n,
+      flowDir: [0, 0.2, 1],
+      radius: cl.r,
+      strandCount: 5,
+      strandWidth: 0.0046,
+      strandThick: 0.0022,
+      volume: v,
+      seed: idx * 1.73 + 2.1,
+      namePrefix: `Ref82_CurlLayer_${idx}`,
+    });
   });
 }
 
@@ -856,26 +895,87 @@ function buildRef86MaleRingletCurlTop(slot: THREE.Group, hair: HairConfig, mats:
   });
 }
 
-/** #87 (R4C8) — Male Textured Curly Box Fade */
+/** #87 (R4C8) — Male Textured Curly Box Fade (stacked layers of hair strands, zero spheres) */
 function buildRef87MaleCurlyBoxFade(slot: THREE.Group, hair: HairConfig, mats: CharacterMaterialSet) {
   const v = hair.volume;
   addClosedFadeCap(slot, mats.hairUndercut, v, 'Ref87_Fade', 0.202, 0.132, 0.094, 0.003);
   addCrownPolePatch(slot, mats.hair, 'Ref87_Crown');
 
-  // Sculpted textured flat-top crown bursting with tight curly bumps
-  addBoxBlockCrown(slot, mats.hair, 'Ref87_CurlyBlock', 0.184, 0.082, 0.208, 0.264, -0.006, 0.014, 11);
-  const geom = new THREE.SphereGeometry(1, 10, 8);
-  for (let i = 0; i < 18; i++) {
-    const u = (i % 6) / 5 - 0.5;
-    const w = Math.floor(i / 6) / 2 - 0.5;
-    const m = new THREE.Mesh(geom, mats.hair);
-    m.name = `Ref87_Bump_${i}`;
-    m.position.set(u * 0.146, 0.302 + ((i * 7) % 3) * 0.006, w * 0.148 - 0.004);
-    m.scale.setScalar((0.022 + (i % 2) * 0.006) * (0.95 + v * 0.05));
-    m.castShadow = true;
-    m.receiveShadow = true;
-    slot.add(m);
+  // Outer perimeter wall of upright layered hair strands forming the flat-top box contour
+  const wallLocks = 16;
+  for (let i = 0; i < wallLocks; i++) {
+    const th = wrapAngle((i / wallLocks) * Math.PI * 2);
+    const sinT = Math.sin(th);
+    const cosT = Math.cos(th);
+    const yBase = Math.abs(th) < 1.0 ? 0.202 : 0.192;
+    const xTop = THREE.MathUtils.clamp(sinT * 0.088, -0.076, 0.076);
+    const zTop = THREE.MathUtils.clamp(cosT * 0.092 - 0.006, -0.084, 0.076);
+    addHairLock(
+      slot,
+      mats.hair,
+      v,
+      `Ref87_BoxStrand_${i}`,
+      [
+        skullPt(th, yBase, 0.006),
+        [sinT * 0.096, yBase + 0.044, -0.010 + cosT * 0.100],
+        [xTop * 1.04, 0.284, zTop * 1.04],
+        [xTop * 0.45, 0.294, zTop * 0.45 - 0.004],
+      ],
+      0.022,
+      0.010,
+      [sinT, 0.35, cosT],
+      0.004,
+      0.48,
+      0.20,
+    );
   }
+
+  // Stacked front & top plateau layers of curly hair strand clusters
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 5; col++) {
+      const u = col / 4 - 0.5;
+      const w = row / 2 - 0.5;
+      const cx = u * 0.132;
+      const cz = w * 0.132 - 0.004;
+      const cy = 0.292 + (row === 1 ? 0.008 : 0.0);
+      addCurlyStrandCluster(slot, mats.hair, {
+        center: [cx, cy, cz],
+        normal: [u * 0.35, 0.94, w * 0.35],
+        flowDir: [0, 0.25, 1],
+        radius: 0.036,
+        strandCount: 5,
+        strandWidth: 0.0046,
+        strandThick: 0.0022,
+        volume: v,
+        seed: (row * 5 + col) * 2.13 + 0.9,
+        namePrefix: `Ref87_TopCurl_${row}_${col}`,
+      });
+    }
+  }
+
+  // Front brow & side temple layered curly fringe clusters framing the squared hairline
+  const rimClusters: Array<{ c: [number, number, number]; n: [number, number, number] }> = [
+    { c: [-0.062, 0.244, 0.066], n: [-0.45, 0.35, 0.82] },
+    { c: [-0.022, 0.246, 0.080], n: [-0.15, 0.35, 0.92] },
+    { c: [0.022, 0.246, 0.080], n: [0.15, 0.35, 0.92] },
+    { c: [0.062, 0.244, 0.066], n: [0.45, 0.35, 0.82] },
+    { c: [-0.084, 0.246, 0.006], n: [-0.90, 0.38, 0.18] },
+    { c: [0.084, 0.246, 0.006], n: [0.90, 0.38, 0.18] },
+  ];
+  rimClusters.forEach((rc, idx) => {
+    addCurlyStrandCluster(slot, mats.hair, {
+      center: rc.c,
+      normal: rc.n,
+      flowDir: [0, 0.3, 1],
+      radius: 0.033,
+      strandCount: 4,
+      strandWidth: 0.0044,
+      strandThick: 0.0021,
+      volume: v,
+      seed: idx * 3.17 + 4.2,
+      namePrefix: `Ref87_RimCurl_${idx}`,
+    });
+  });
 }
 
 /** #88 (R5C2) — Male Messy Textured Spiky Short */

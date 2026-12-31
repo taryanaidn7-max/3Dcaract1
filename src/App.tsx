@@ -14,6 +14,7 @@ import {
   Pause,
   Play,
   RotateCw,
+  Scissors,
   X,
 } from 'lucide-react';
 import {
@@ -201,6 +202,7 @@ export default function App() {
   const [requestedBodySubTab, setRequestedBodySubTab] = useState<'body' | 'face' | 'poses' | 'modules' | null>(null);
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [turntableSpin, setTurntableSpin] = useState<boolean>(false);
+  const [headHairOnly, setHeadHairOnly] = useState<boolean>(false);
 
   const handleSelectJointFrom3D = useCallback((joint: ArticulatedJointId | null) => {
     setSelectedJoint(joint);
@@ -928,6 +930,7 @@ export default function App() {
             enableJointGizmo={enableJointGizmo}
             showGrid={showGrid}
             turntableSpin={turntableSpin}
+            headHairOnly={headHairOnly}
             customAttachments={customAttachments}
           />
 
@@ -1142,7 +1145,36 @@ export default function App() {
             <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowJointView((v) => !v)}
+                onClick={() => {
+                  const next = !headHairOnly;
+                  setHeadHairOnly(next);
+                  if (next) {
+                    setShowJointView(false);
+                    setShowSkeleton(false);
+                    setActiveCamera('face');
+                    viewportRef.current?.setCameraView('face');
+                  }
+                }}
+                className={`px-1.5 py-0.5 rounded transition-colors flex items-center gap-1 text-[10px] font-medium whitespace-nowrap ${
+                  headHairOnly
+                    ? 'bg-[#322d4c]/90 text-[#eef1f7]'
+                    : 'text-[#484d5e] hover:bg-[#eef1f6]/70'
+                }`}
+                title={t(
+                  'Head & Hair Only View: Hide body, clothes, and face decals',
+                  'Tampilan Kepala & Rambut Saja: Sembunyikan badan, pakaian, dan detail wajah',
+                )}
+              >
+                <Scissors className="w-3 h-3" />
+                {t('Head & Hair', 'Kepala & Rambut')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showJointView;
+                  setShowJointView(next);
+                  if (next) setHeadHairOnly(false);
+                }}
                 className={`px-1.5 py-0.5 rounded transition-colors flex items-center gap-1 text-[10px] font-medium whitespace-nowrap ${
                   showJointView
                     ? 'bg-[#322d4c]/90 text-[#eef1f7]'

@@ -9,10 +9,12 @@ import {
 import {
   addApexDrapeLeaf,
   addApexShortCanopy,
+  addCrownPolePatch,
   addSculptedBun,
   addUpwardConvergingBunBase,
   crownApexPt,
 } from './ref32To39HairSheetBuilders';
+import { addCurlyStrandCluster } from './strandClusters';
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -218,43 +220,7 @@ function addSculptedBraid(
   );
 }
 
-/**
- * Adds a smooth undulating cloud-curl puff lobe with soft harmonic ridges
- * (reproduces the clay-sculpted voluminous afro/cloud curls in row 2 col 7).
- */
-function addCloudCurlLobe(
-  slot: THREE.Group,
-  mat: THREE.Material,
-  name: string,
-  pos: [number, number, number],
-  radius: number,
-  scale: [number, number, number],
-  seed: number,
-): void {
-  const geom = new THREE.SphereGeometry(radius, 18, 14);
-  const attr = geom.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < attr.count; i++) {
-    const x = attr.getX(i);
-    const y = attr.getY(i);
-    const z = attr.getZ(i);
-    const len = Math.hypot(x, y, z) || 1;
-    const nx = x / len;
-    const ny = y / len;
-    const nz = z / len;
-    const wave =
-      Math.sin(nx * 5.2 + seed * 1.7) * Math.cos(ny * 4.8 + seed * 0.9) * 0.14 +
-      Math.sin(nz * 5.5 - seed * 1.1) * 0.10;
-    const f = 1 + wave;
-    attr.setXYZ(i, x * f * scale[0], y * f * scale[1], z * f * scale[2]);
-  }
-  geom.computeVertexNormals();
-  const mesh = new THREE.Mesh(geom, mat);
-  mesh.name = name;
-  mesh.position.set(pos[0], pos[1], pos[2]);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  slot.add(mesh);
-}
+
 
 /**
  * Reusable dramatic tall/arched sculpted ponytail with layered wide leaf ribbons.
@@ -1330,36 +1296,99 @@ function buildRef65DomeBobMicro(slot: THREE.Group, hair: HairConfig, mats: Chara
   });
 }
 
-/** #66 (R2C7) — Lush Billowing Sculpted Cloud Curls */
+/** #66 (R2C7) — Lush Billowing Layered Cloud-Wave Curls (stacked hair strands, zero spheres) */
 function buildRef66SculptedCloudCurls(slot: THREE.Group, hair: HairConfig, mats: CharacterMaterialSet) {
   const v = hair.volume;
   addPulledBackBaseCap(slot, mats.hair, v, 'Ref66', 0.200, 0.060);
+  addCrownPolePatch(slot, mats.hair, 'Ref66_Crown');
 
-  // Sculpted billowing overlapping curly cloud lobes wrapping the silhouette down past jaw
-  const puffs: Array<{ pos: [number, number, number]; r: number; scale: [number, number, number]; seed: number }> = [
-    // Upper crown voluminous billowing wave puffs
-    { pos: [0.0, 0.268, -0.010], r: 0.088, scale: [1.18, 0.78, 1.12], seed: 1 },
-    { pos: [-0.072, 0.254, 0.016], r: 0.076, scale: [1.06, 0.88, 1.05], seed: 2 },
-    { pos: [0.074, 0.258, 0.012], r: 0.078, scale: [1.08, 0.86, 1.05], seed: 3 },
-    { pos: [-0.018, 0.236, 0.068], r: 0.066, scale: [1.16, 0.76, 0.88], seed: 4 },
-    // Bold left billowing shoulder cloud mass (matches preview's dynamic asym curl silhouette)
-    { pos: [-0.118, 0.194, 0.022], r: 0.078, scale: [1.08, 0.96, 1.02], seed: 5 },
-    { pos: [-0.146, 0.122, 0.008], r: 0.074, scale: [1.02, 1.08, 1.04], seed: 6 },
-    { pos: [-0.118, 0.044, -0.006], r: 0.070, scale: [1.06, 0.96, 1.02], seed: 7 },
-    { pos: [-0.042, 0.006, -0.068], r: 0.066, scale: [1.12, 0.92, 0.98], seed: 8 },
-    // Right sculpted curly wave puffs
-    { pos: [0.118, 0.202, 0.008], r: 0.076, scale: [1.05, 0.94, 1.02], seed: 9 },
-    { pos: [0.136, 0.130, -0.008], r: 0.072, scale: [1.04, 1.05, 1.02], seed: 10 },
-    { pos: [0.112, 0.056, -0.026], r: 0.066, scale: [1.02, 0.96, 1.04], seed: 11 },
-    // Full lush back cloud mass
-    { pos: [0.0, 0.214, -0.106], r: 0.088, scale: [1.24, 0.98, 0.98], seed: 12 },
-    { pos: [-0.078, 0.142, -0.102], r: 0.078, scale: [1.06, 1.04, 0.98], seed: 13 },
-    { pos: [0.078, 0.142, -0.102], r: 0.078, scale: [1.06, 1.04, 0.98], seed: 14 },
-    { pos: [0.0, 0.082, -0.104], r: 0.080, scale: [1.22, 0.98, 0.96], seed: 15 },
-    { pos: [0.042, 0.020, -0.082], r: 0.062, scale: [1.12, 0.90, 0.96], seed: 16 },
+  // Deep undulating billowing wave canopy around crown, cheeks, and back shoulders
+  addLongWaveCanopy(slot, mats.hair, v, 'Ref66_Canopy', {
+    frontGapHalf: 0.72,
+    tipY: 0.014,
+    waveAmp: 0.022,
+    waveFreq: 1.75,
+    flareX: 0.048,
+    flareZ: 0.032,
+    sheetCount: 20,
+    wMain: 0.034,
+    tMain: 0.0095,
+    edgePinch: 0.48,
+    outerRidge: 0.18,
+  });
+
+  // Dramatic billowing asymmetrical side-swept curly bangs arching across forehead toward -X cheek
+  const browSweeps: Array<{ pts: [number, number, number][]; w: number; t: number; out: [number, number, number] }> = [
+    {
+      pts: [
+        crownApexPt(0.32, 0.014, 0.012),
+        clearFront(skullPt(0.06, 0.236, 0.026), 0.014),
+        clearFront(skullPt(-0.42, 0.194, 0.034), 0.015),
+        [-0.122, 0.132, 0.036],
+        [-0.132, 0.062, 0.018],
+      ],
+      w: 0.034,
+      t: 0.011,
+      out: [-0.45, 0.28, 0.85],
+    },
+    {
+      pts: [
+        crownApexPt(0.10, 0.014, 0.014),
+        clearFront(skullPt(-0.22, 0.244, 0.028), 0.014),
+        clearFront(skullPt(-0.68, 0.198, 0.036), 0.015),
+        [-0.138, 0.118, 0.014],
+        [-0.106, 0.036, -0.012],
+      ],
+      w: 0.032,
+      t: 0.010,
+      out: [-0.72, 0.22, 0.66],
+    },
+    {
+      pts: [
+        crownApexPt(0.48, 0.014, 0.010),
+        clearFront(skullPt(0.56, 0.228, 0.024), 0.013),
+        [0.128, 0.172, 0.032],
+        [0.136, 0.102, 0.004],
+        [0.104, 0.044, -0.024],
+      ],
+      w: 0.032,
+      t: 0.010,
+      out: [0.80, 0.22, 0.56],
+    },
   ];
-  puffs.forEach((p, idx) => {
-    addCloudCurlLobe(slot, mats.hair, `Ref66_CurlCloud_${idx}`, p.pos, p.r * (0.94 + v * 0.06), p.scale, p.seed);
+  browSweeps.forEach((bs, idx) => {
+    addFaceWaveLock(slot, mats.hair, v, `Ref66_WaveSweep_${idx}`, bs.pts, bs.w, bs.t, bs.out, 0.003, 0.44);
+  });
+
+  // Outer stacked layers of curly hair strand clusters forming voluminous billowing curls
+  const curlClusters: Array<{ c: [number, number, number]; n: [number, number, number]; r: number }> = [
+    { c: [-0.072, 0.252, 0.028], n: [-0.55, 0.65, 0.52], r: 0.046 },
+    { c: [0.074, 0.256, 0.024], n: [0.55, 0.65, 0.52], r: 0.044 },
+    { c: [-0.016, 0.264, 0.048], n: [-0.15, 0.72, 0.68], r: 0.044 },
+    { c: [-0.122, 0.188, 0.026], n: [-0.88, 0.28, 0.38], r: 0.048 },
+    { c: [-0.144, 0.118, 0.010], n: [-0.96, 0.10, 0.26], r: 0.048 },
+    { c: [-0.116, 0.048, -0.008], n: [-0.92, -0.15, 0.36], r: 0.044 },
+    { c: [0.122, 0.194, 0.012], n: [0.90, 0.28, 0.32], r: 0.044 },
+    { c: [0.132, 0.124, -0.010], n: [0.94, 0.10, 0.22], r: 0.044 },
+    { c: [0.108, 0.056, -0.028], n: [0.88, -0.15, -0.25], r: 0.040 },
+    { c: [0.0, 0.214, -0.108], n: [0.0, 0.32, -0.94], r: 0.050 },
+    { c: [-0.078, 0.142, -0.104], n: [-0.52, 0.12, -0.84], r: 0.046 },
+    { c: [0.078, 0.142, -0.104], n: [0.52, 0.12, -0.84], r: 0.046 },
+    { c: [0.0, 0.082, -0.106], n: [0.0, -0.05, -0.99], r: 0.048 },
+  ];
+  curlClusters.forEach((cl, idx) => {
+    addCurlyStrandCluster(slot, mats.hair, {
+      center: cl.c,
+      normal: cl.n,
+      flowDir: [0, -0.85, -0.35],
+      radius: cl.r,
+      strandCount: 5,
+      strandWidth: 0.0052,
+      strandThick: 0.0024,
+      volume: v,
+      seed: idx * 1.91 + 3.4,
+      namePrefix: `Ref66_CurlStack_${idx}`,
+    });
   });
 }
 
